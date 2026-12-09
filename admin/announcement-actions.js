@@ -292,7 +292,6 @@
     parsedAnnouncement = data.parseAnnouncementText(savedText);
 
     setText("[data-announcement-title]", parsedAnnouncement.title);
-    setText("[data-announcement-date]", parsedAnnouncement.dateLabel);
     setText("[data-final-caption]", parsedAnnouncement.caption);
     renderFinalAnnouncements();
     setValue("[data-email-subject]", parsedAnnouncement.title);

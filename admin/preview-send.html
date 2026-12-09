@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Church Admin | Preview & Send</title>
     <link rel="icon" type="image/png" href="../images/favicon.png">
-    <link rel="stylesheet" href="css/styles.css?v=5">
+    <link rel="stylesheet" href="css/styles.css?v=6">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js" defer></script>
@@ -13,7 +13,7 @@
     <script src="auth.js?v=6" defer></script>
     <script src="announcement-data.js?v=2" defer></script>
     <script src="gmail-draft-config.js?v=3" defer></script>
-    <script src="announcement-actions.js?v=19" defer></script>
+    <script src="announcement-actions.js?v=20" defer></script>
   </head>
   <body data-requires-auth="true">
     <div class="app-shell">
@@ -34,8 +34,8 @@
       <main class="content">
         <header class="page-header">
           <div>
-            <p class="eyebrow">Announcement Tool</p>
-            <h1>Preview &amp; Send</h1>
+            <p class="eyebrow">Preview &amp; Send</p>
+            <h1 class="schedule-heading" data-announcement-title>Weekly Schedule</h1>
           </div>
           <div class="button-row">
             <a class="secondary-button" href="new-announcement.html">Edit</a>
@@ -43,15 +43,6 @@
         </header>
 
         <div class="stack">
-          <section class="card">
-            <div class="card-header">
-              <div>
-                <h2 data-announcement-title>Weekly Schedule</h2>
-                <p data-announcement-date></p>
-              </div>
-            </div>
-          </section>
-
           <section class="card">
             <div class="card-header">
               <div>
