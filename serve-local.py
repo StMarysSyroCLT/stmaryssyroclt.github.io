@@ -6,7 +6,8 @@ Then open http://localhost:8000/admin/
 Like GitHub Pages, an address without ".html" serves the matching file, so
 /admin/contacts shows admin/contacts.html. Python's plain http.server can't do that,
 and the admin pages link without ".html". Only this computer can reach it (127.0.0.1).
-Port 8000 matters: the admin Apps Script only answers localhost:8000 besides the real site.
+Email and contacts on the admin pages only work locally if "http://localhost:8000" is added
+to ALLOWED_ORIGINS in the admin Apps Script (admin/apps-script/gmail-draft.gs) and redeployed.
 """
 import http.server
 import os
