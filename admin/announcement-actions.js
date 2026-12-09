@@ -285,7 +285,7 @@
     const savedText = data.getSavedText();
 
     if (!savedText.trim()) {
-      window.location.replace("new-announcement.html");
+      window.location.replace("new-announcement");
       return;
     }
 
