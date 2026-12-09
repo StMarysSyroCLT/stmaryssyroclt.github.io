@@ -23,16 +23,16 @@
   // When the list was last fetched from Google.
   let loadedAt = 0;
 
-  // Guard rails against needless requests to Google: a list fetched in the last few minutes is
-  // reused when coming back to this page (Refresh always fetches), and Refresh rests briefly
-  // after each load. Saved for this browser tab only; auth.js clears it on sign-out.
+  // Guard rails against needless requests to Google: a list fetched in the last day is reused
+  // when coming back to this page (Refresh always fetches), and Refresh rests briefly after each
+  // load. Saved in this browser until then; auth.js clears it on sign-out.
   const CACHE_KEY = "churchAdminDlMembers";
-  const CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+  const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
   const REFRESH_COOLDOWN_MS = 5000;
 
   function saveCache() {
     try {
-      window.sessionStorage.setItem(CACHE_KEY, JSON.stringify({ groupName, members, loadedAt }));
+      window.localStorage.setItem(CACHE_KEY, JSON.stringify({ groupName, members, loadedAt }));
     } catch {
       // Storage full or blocked: the page still works, it just fetches every time.
     }
@@ -40,7 +40,7 @@
 
   function readCache() {
     try {
-      const cached = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) || "null");
+      const cached = JSON.parse(window.localStorage.getItem(CACHE_KEY) || "null");
       const age = Date.now() - (cached?.loadedAt || 0);
       return cached && Array.isArray(cached.members) && age >= 0 && age < CACHE_MAX_AGE_MS ? cached : null;
     } catch {
@@ -55,9 +55,10 @@
     }
 
     const minutes = Math.floor((Date.now() - loadedAt) / 60000);
+    const age = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr`;
     elements.loaded.textContent = minutes < 1
       ? "Loaded just now"
-      : `Loaded ${minutes} min ago · Refresh for the latest`;
+      : `Loaded ${age} ago · Refresh for the latest`;
   }
 
   const byName = (a, b) => (a.name || a.email).localeCompare(b.name || b.email, "en", { sensitivity: "base" });
