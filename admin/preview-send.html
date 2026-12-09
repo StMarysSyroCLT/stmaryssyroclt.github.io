@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Church Admin | Preview & Send</title>
     <link rel="icon" type="image/png" href="../images/favicon.png">
-    <link rel="stylesheet" href="css/styles.css?v=6">
+    <link rel="stylesheet" href="css/styles.css?v=7">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js" defer></script>
@@ -13,7 +13,7 @@
     <script src="auth.js?v=6" defer></script>
     <script src="announcement-data.js?v=2" defer></script>
     <script src="gmail-draft-config.js?v=3" defer></script>
-    <script src="announcement-actions.js?v=20" defer></script>
+    <script src="announcement-actions.js?v=22" defer></script>
   </head>
   <body data-requires-auth="true">
     <div class="app-shell">
@@ -76,14 +76,18 @@
             </div>
             <div class="message-parts">
               <div class="message-part">
-                <h3>Final Caption</h3>
+                <div class="message-part-header">
+                  <h3>Final Caption</h3>
+                  <a class="secondary-button small-button" href="#" data-copy-text="caption">Copy</a>
+                </div>
                 <pre class="message-preview" data-final-caption></pre>
-                <a class="secondary-button" href="#" data-copy-text="caption">Copy Final Caption</a>
               </div>
               <div class="message-part">
-                <h3>Final Announcements</h3>
+                <div class="message-part-header">
+                  <h3>Final Announcements</h3>
+                  <a class="secondary-button small-button" href="#" data-copy-text="announcements">Copy</a>
+                </div>
                 <div class="message-preview" data-final-announcements></div>
-                <a class="secondary-button" href="#" data-copy-text="announcements">Copy Final Announcements</a>
               </div>
             </div>
           </section>

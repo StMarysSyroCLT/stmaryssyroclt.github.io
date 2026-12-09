@@ -422,6 +422,27 @@ select:focus {
   margin: 0;
 }
 
+.message-part-header {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.primary-button.small-button,
+.secondary-button.small-button {
+  font-size: 0.85rem;
+  min-height: 34px;
+  min-width: 5.5rem;
+  padding: 0.4rem 0.8rem;
+  width: auto;
+}
+
+pre.message-preview {
+  font-family: inherit;
+  margin: 0;
+}
+
 .schedule-table-wrap {
   border: 1px solid #dbe5f0;
   border-radius: 8px;
