@@ -16,9 +16,29 @@
         resolve(result);
       }
 
+      // Google serves the script's reply page in a frame nested inside our hidden frame, so the
+      // reply comes from a descendant of it. Walking up .parent is allowed across origins.
+      function isFromThisRequest(source) {
+        let current = source;
+
+        for (let depth = 0; current && depth < 5; depth += 1) {
+          if (current === iframe.contentWindow) {
+            return true;
+          }
+
+          if (current === current.parent) {
+            return false;
+          }
+
+          current = current.parent;
+        }
+
+        return false;
+      }
+
       function onMessage(event) {
         // Only this request's frame, so two requests at once can't pick up each other's reply.
-        if (event.source === iframe.contentWindow && event.data?.source === "stmarys-gmail") {
+        if (event.data?.source === "stmarys-gmail" && isFromThisRequest(event.source)) {
           finish({ ...event.data, message: event.data.message || "" });
         }
       }
