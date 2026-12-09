@@ -472,9 +472,37 @@ select:focus {
   position: sticky;
 }
 
+.email-card {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.field-group {
+  display: grid;
+  gap: 0.65rem;
+}
+
+/* One line to start; grows as addresses are added (script sets the height). */
+textarea.auto-grow {
+  overflow: hidden;
+  resize: none;
+}
+
+.email-actions {
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+}
+
+.email-actions .inline-message {
+  flex: 1;
+  min-width: 12rem;
+  text-align: right;
+}
+
 .checkbox-label {
   align-items: center;
   display: flex;
+  font-weight: 600;
   gap: 0.6rem;
 }
 
