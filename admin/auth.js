@@ -1,10 +1,21 @@
 (function () {
+  // Refuse to work inside another site's frame: a page could show the admin pages invisibly
+  // and trick clicks onto them. Hidden content can't be clicked.
+  if (window.top !== window.self) {
+    document.documentElement.style.display = "none";
+    return;
+  }
+
   const config = window.churchAdminFirebase || { enabled: false };
   const authProvider = window.churchAdminAuthProvider;
 
+  // After sign-in, go back to the admin page asked for, but only to an admin page here:
+  // a link must not be able to send someone to another site after they sign in.
   function getRedirectTarget() {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("redirect") || "new-announcement.html";
+    const target = new URLSearchParams(window.location.search).get("redirect") || "";
+    return /^[a-z0-9-]+\.html$/i.test(target) && target.toLowerCase() !== "index.html"
+      ? target
+      : "new-announcement.html";
   }
 
   async function hasActiveSession() {
@@ -42,6 +53,14 @@
   }
 
   async function signOut() {
+    // The DL / Contacts page keeps the parish list in this browser for a day; don't leave it behind.
+    try {
+      window.localStorage.removeItem("churchAdminDlMembers");
+      window.sessionStorage.removeItem("churchAdminDlMembers");
+    } catch {
+      // Storage blocked: nothing was saved.
+    }
+
     if (config.enabled && authProvider?.signOut) {
       await authProvider.signOut();
     }

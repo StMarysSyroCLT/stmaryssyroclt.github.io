@@ -1,6 +1,13 @@
 (function () {
   const data = window.churchAdminAnnouncementData;
+  const SCHEDULE_IMAGE_CID = "scheduleImage";
   let parsedAnnouncement = null;
+  const scheduleImagePromises = new Map();
+  // Email as edited in the Send pop-up (schedule picture as a data URL), and its plain text.
+  // null until the user edits; kept if the pop-up is closed, so edits aren't lost.
+  let editedEmailHtml = null;
+  let editedEmailPlain = "";
+  let lastSentAt = null;
 
   function setStatus(message) {
     const status = document.querySelector("[data-action-status]");
@@ -204,7 +211,14 @@
     }
   }
 
-  function getEmailHtml() {
+  // Phones: fills the screen width. Computers: capped at 555px (the email column is 668px)
+  // so the tall picture doesn't get too long.
+  function getScheduleImageHtml(imageSrc) {
+    return `<img data-schedule-image src="${escapeHtml(imageSrc)}" alt="${escapeHtml(parsedAnnouncement.title)}" width="555" style="display:block;width:100%;max-width:555px;height:auto;margin:22px auto 28px;border:0;">`;
+  }
+
+  // imageSrc: when given, the schedule is shown as the generated PNG instead of an HTML table.
+  function getEmailHtml(imageSrc) {
     const captionLines = parsedAnnouncement.caption
       .split(/\n+/)
       .filter((line) => line && line !== parsedAnnouncement.title);
@@ -235,7 +249,7 @@
         </div>
         <div style="background:#ffffff;border:1px solid #d8e3f0;border-top:0;padding:24px 26px 34px;">
           ${captionLines.map((line) => `<p style="font-size:16px;line-height:1.45;margin:0 0 20px;font-weight:400;color:#10233f;">${escapeHtml(line)}</p>`).join("")}
-          <table style="border-collapse:collapse;width:100%;margin:22px auto 28px;background:#ffffff;font-size:11px;table-layout:fixed;">
+          ${imageSrc ? getScheduleImageHtml(imageSrc) : `<table style="border-collapse:collapse;width:100%;margin:22px auto 28px;background:#ffffff;font-size:11px;table-layout:fixed;">
             <colgroup>
               <col style="width:16%;">
               <col style="width:22%;">
@@ -252,7 +266,7 @@
               </tr>
             </thead>
             <tbody>${scheduleRows}</tbody>
-          </table>
+          </table>`}
           <div style="text-align:left;font-size:14px;line-height:1.55;margin-top:12px;color:#10233f;">
             <h2 style="font-size:20px;line-height:1.25;margin:0 0 16px;font-weight:800;color:#10233f;">Announcements</h2>
             <ul style="margin:0;padding-left:20px;">${announcementItems}</ul>
@@ -261,14 +275,6 @@
         </div>
       </div>
     `;
-  }
-
-  function renderEmailHtmlPreview() {
-    const preview = document.querySelector("[data-email-html-preview]");
-
-    if (preview && parsedAnnouncement) {
-      preview.innerHTML = getEmailHtml();
-    }
   }
 
   function renderPreview() {
@@ -286,12 +292,9 @@
     parsedAnnouncement = data.parseAnnouncementText(savedText);
 
     setText("[data-announcement-title]", parsedAnnouncement.title);
-    setText("[data-announcement-date]", parsedAnnouncement.dateLabel);
     setText("[data-final-caption]", parsedAnnouncement.caption);
     renderFinalAnnouncements();
     setValue("[data-email-subject]", parsedAnnouncement.title);
-    setValue("[data-email-preview]", `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim());
-    renderEmailHtmlPreview();
 
     const scheduleBody = document.querySelector("[data-schedule-body]");
 
@@ -326,48 +329,46 @@
     }
   }
 
-  function drawWrappedText(context, text, x, y, maxWidth, lineHeight) {
+  // Splits text into lines that fit maxWidth. Lines after the first of a "• " bullet are
+  // indented to line up with the text after the bullet.
+  function wrapText(context, text, maxWidth) {
+    const indent = text.startsWith("• ") ? context.measureText("• ").width : 0;
     const words = text.split(/\s+/);
+    const lines = [];
     let line = "";
-    let currentY = y;
 
     words.forEach((word) => {
       const nextLine = line ? `${line} ${word}` : word;
+      const lineIndent = lines.length ? indent : 0;
 
-      if (context.measureText(nextLine).width > maxWidth && line) {
-        context.fillText(line, x, currentY);
+      if (context.measureText(nextLine).width > maxWidth - lineIndent && line) {
+        lines.push({ text: line, indent: lineIndent });
         line = word;
-        currentY += lineHeight;
       } else {
         line = nextLine;
       }
     });
 
     if (line) {
-      context.fillText(line, x, currentY);
-      currentY += lineHeight;
+      lines.push({ text: line, indent: lines.length ? indent : 0 });
     }
+
+    return lines;
+  }
+
+  function drawWrappedText(context, text, x, y, maxWidth, lineHeight) {
+    let currentY = y;
+
+    wrapText(context, text, maxWidth).forEach((line) => {
+      context.fillText(line.text, x + line.indent, currentY);
+      currentY += lineHeight;
+    });
 
     return currentY;
   }
 
   function getWrappedLineCount(context, text, maxWidth) {
-    const words = text.split(/\s+/);
-    let line = "";
-    let count = 1;
-
-    words.forEach((word) => {
-      const nextLine = line ? `${line} ${word}` : word;
-
-      if (context.measureText(nextLine).width > maxWidth && line) {
-        line = word;
-        count += 1;
-      } else {
-        line = nextLine;
-      }
-    });
-
-    return count;
+    return Math.max(1, wrapText(context, text, maxWidth).length);
   }
 
   function getMergedActivityLines(activity) {
@@ -410,29 +411,37 @@
     context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
   }
 
-  async function renderScheduleTableToCanvas() {
+  // forEmail: a narrower picture with no logo strip and no white margin, so the text stays
+  // readable when the email scales it down to a phone screen. Otherwise: the full-width PNG
+  // with the church logo, for sharing on its own.
+  async function renderScheduleTableToCanvas({ forEmail = false } = {}) {
+    const withHeader = !forEmail;
     const rows = parsedAnnouncement.scheduleRows.map((row) => ({
       date: row.date,
       dayLines: row.day.split(/\n+/).map((line) => line.trim()).filter(Boolean),
       activityLines: getMergedActivityLines(row.activity)
     }));
     const scale = 2;
-    const width = 1280;
-    const margin = 44;
+    const width = forEmail ? 720 : 1280;
+    // The email version keeps 1px so the outer border isn't cut off at the picture's edge.
+    const margin = forEmail ? 1 : 44;
     const tableWidth = width - margin * 2;
-    const columns = [150, 230, tableWidth - 150 - 230];
+    // Email Date column: a date like 07/20/2026 is ~106px plus 14px padding each side.
+    const dateColumnWidth = forEmail ? 130 : 150;
+    const dayColumnWidth = forEmail ? 160 : 230;
+    const columns = [dateColumnWidth, dayColumnWidth, tableWidth - dateColumnWidth - dayColumnWidth];
     const tableX = margin;
-    const headerImageHeight = 118;
-    const dividerGap = 12;
+    const headerImageHeight = withHeader ? 118 : 0;
+    const dividerGap = withHeader ? 12 : 0;
     const titleHeight = 46;
     const columnHeaderHeight = 52;
-    const footerPadding = 40;
+    const footerPadding = forEmail ? 1 : 40;
     const cellPaddingX = 14;
     const gridColor = "#c8d7ea";
     const darkBlue = "#173f73";
     const measuringCanvas = document.createElement("canvas");
     const measuringContext = measuringCanvas.getContext("2d");
-    const headerImage = await loadCanvasImage("../images/navbarImage.png");
+    const headerImage = withHeader ? await loadCanvasImage("../images/navbarImage.png") : null;
 
     measuringContext.font = "700 21px Arial";
 
@@ -460,18 +469,24 @@
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, width, height);
 
-    if (headerImage) {
-      drawContainImage(context, headerImage, margin, 22, tableWidth, headerImageHeight);
+    let y = margin;
+
+    if (withHeader) {
+      if (headerImage) {
+        drawContainImage(context, headerImage, margin, 22, tableWidth, headerImageHeight);
+      }
+
+      context.strokeStyle = gridColor;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(margin, margin + headerImageHeight - 2);
+      context.lineTo(width - margin, margin + headerImageHeight - 2);
+      context.stroke();
+
+      y = margin + headerImageHeight + dividerGap - 6;
     }
 
-    context.strokeStyle = gridColor;
     context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(margin, margin + headerImageHeight - 2);
-    context.lineTo(width - margin, margin + headerImageHeight - 2);
-    context.stroke();
-
-    let y = margin + headerImageHeight + dividerGap - 6;
 
     context.fillStyle = "#e6f3ff";
     context.fillRect(tableX, y, tableWidth, titleHeight);
@@ -539,6 +554,43 @@
     return canvas;
   }
 
+  // Renders each version of the schedule PNG once per page load:
+  // the full one for Copy Schedule PNG, and the compact one for the email.
+  function getScheduleImage({ forEmail = false } = {}) {
+    if (!scheduleImagePromises.has(forEmail)) {
+      const promise = renderScheduleTableToCanvas({ forEmail }).then(async (canvas) => {
+        const dataUrl = canvas.toDataURL("image/png");
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+
+        return {
+          blob,
+          dataUrl,
+          base64: dataUrl.slice(dataUrl.indexOf(",") + 1)
+        };
+      });
+
+      scheduleImagePromises.set(forEmail, promise);
+      promise.catch(() => {
+        scheduleImagePromises.delete(forEmail);
+      });
+    }
+
+    return scheduleImagePromises.get(forEmail);
+  }
+
+  // The email's schedule picture, or null if there is no schedule.
+  async function getEmailScheduleImage() {
+    if (!parsedAnnouncement?.scheduleRows.length) {
+      return null;
+    }
+
+    try {
+      return await getScheduleImage({ forEmail: true });
+    } catch {
+      return null;
+    }
+  }
+
   async function copySchedulePng() {
     const table = document.querySelector("[data-schedule-table]");
 
@@ -552,8 +604,7 @@
       return;
     }
 
-    const canvas = await renderScheduleTableToCanvas(table);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const { blob } = await getScheduleImage();
 
     if (!blob) {
       setStatus("Could not create PNG.");
@@ -580,100 +631,255 @@
     }
 
     await navigator.clipboard.writeText(text);
-    setStatus(part === "announcements" ? "Final announcements copied." : "Final caption copied.");
-  }
-
-  async function copyHtmlEmail() {
-    if (!parsedAnnouncement) {
-      setEmailStatus("Email is not ready.");
-      return false;
-    }
-
-    const html = getEmailHtml();
-    const plainText = `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
-
-    if (navigator.clipboard && window.ClipboardItem) {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "text/html": new Blob([html], { type: "text/html" }),
-          "text/plain": new Blob([plainText], { type: "text/plain" })
-        })
-      ]);
-      setEmailStatus("HTML email copied. Paste it into Gmail.");
-      return true;
-    }
-
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(plainText);
-      setEmailStatus("Plain text email copied. HTML copy is not supported in this browser.");
-      return true;
-    }
-
-    setEmailStatus("Clipboard copy is not supported in this browser.");
-    return false;
+    setStatus("");
+    return true;
   }
 
   function getPlainEmailBody() {
     return `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
   }
 
-  function createGmailDraft() {
-    const draftConfig = window.churchAdminGmailDraft || {};
-
-    if (!draftConfig.endpoint) {
-      setEmailStatus("Gmail draft endpoint is not configured. HTML email copied instead.");
-      return copyHtmlEmail();
+  // The email as shown in the Send pop-up: the user's edits if any, otherwise freshly built.
+  async function getEmailEditorHtml() {
+    if (editedEmailHtml !== null) {
+      return editedEmailHtml;
     }
 
-    const gmailWindow = window.open("", "_blank");
-    const iframe = document.createElement("iframe");
-    const form = document.createElement("form");
+    const scheduleImage = await getEmailScheduleImage();
+    return getEmailHtml(scheduleImage?.dataUrl);
+  }
+
+  function getEmailPlainText() {
+    return editedEmailHtml !== null ? editedEmailPlain : getPlainEmailBody();
+  }
+
+  function stripEditorMarkers(html) {
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    container.querySelectorAll("[data-schedule-image]").forEach((node) => node.removeAttribute("data-schedule-image"));
+    return container.innerHTML;
+  }
+
+  // The email to send or draft, including edits from the Send pop-up. When the schedule
+  // picture is in it, it is referenced by cid: so the Apps Script can attach it inline.
+  async function getEmailBodies() {
+    const scheduleImage = await getEmailScheduleImage();
+    const container = document.createElement("div");
+    container.innerHTML = await getEmailEditorHtml();
+
+    const scheduleImg = container.querySelector("img[data-schedule-image]");
+
+    if (scheduleImg && scheduleImage) {
+      scheduleImg.setAttribute("src", `cid:${SCHEDULE_IMAGE_CID}`);
+    }
+
+    return {
+      html: stripEditorMarkers(container.innerHTML),
+      plain: getEmailPlainText(),
+      scheduleImage: scheduleImg ? scheduleImage : null
+    };
+  }
+
+  async function getGmailScriptFields(action) {
+    const bodies = await getEmailBodies();
     const fields = {
+      action,
       to: getValue("[data-email-recipients]"),
       bcc: getValue("[data-email-bcc]"),
       subject: getValue("[data-email-subject]") || parsedAnnouncement.title,
-      plainBody: getPlainEmailBody(),
-      htmlBody: getEmailHtml()
+      plainBody: bodies.plain,
+      // With a picture, this unedited table version is only a fallback for the Apps Script.
+      htmlBody: bodies.scheduleImage ? getEmailHtml() : bodies.html
     };
 
-    if (gmailWindow) {
-      gmailWindow.document.write("<!doctype html><title>Creating Gmail Draft</title><p style=\"font:16px Arial,sans-serif;padding:24px;\">Creating Gmail draft...</p>");
-      gmailWindow.document.close();
+    if (bodies.scheduleImage) {
+      // The Apps Script attaches scheduleImage as an inline image referenced by cid:.
+      fields.imageHtmlBody = bodies.html;
+      fields.scheduleImage = bodies.scheduleImage.base64;
+      fields.scheduleImageName = getScheduleImageFileName();
     }
 
-    iframe.name = "gmail-draft-submit";
-    iframe.style.display = "none";
-    document.body.appendChild(iframe);
+    if (action === "send" && isContactGroupChecked()) {
+      fields.includeContactGroup = "yes";
+    }
 
-    form.method = "POST";
-    form.action = draftConfig.endpoint;
-    form.target = iframe.name;
-    form.style.display = "none";
+    return fields;
+  }
 
-    Object.entries(fields).forEach(([name, value]) => {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = name;
-      input.value = value;
-      form.appendChild(input);
+  function isContactGroupChecked() {
+    return Boolean(document.querySelector("[data-email-contact-group]")?.checked);
+  }
+
+  function postToGmailScript(endpoint, fields, timeoutMs) {
+    return window.churchAdminGmailScript.post(endpoint, fields, timeoutMs);
+  }
+
+  const sendDialog = {
+    dialog: document.querySelector("[data-send-dialog]"),
+    editor: document.querySelector("[data-send-editor]"),
+    subject: document.querySelector("[data-send-subject]"),
+    recipients: document.querySelector("[data-send-recipients]"),
+    status: document.querySelector("[data-send-dialog-status]"),
+    confirm: document.querySelector("[data-send-confirm]"),
+    cancel: document.querySelector("[data-send-cancel]"),
+    reset: document.querySelector("[data-send-reset]"),
+    sending: false
+  };
+
+  function setSendDialogStatus(message) {
+    if (sendDialog.status) {
+      sendDialog.status.textContent = message;
+    }
+  }
+
+  function plural(count) {
+    return `${count} recipient${count === 1 ? "" : "s"}`;
+  }
+
+  // Preview & Send Email: check the contact group size, then open the pop-up with the editable email.
+  async function openSendDialog(button) {
+    const draftConfig = window.churchAdminGmailDraft || {};
+    const to = getValue("[data-email-recipients]");
+    const bcc = getValue("[data-email-bcc]");
+
+    if (!sendDialog.dialog) {
+      return;
+    }
+
+    if (!draftConfig.endpoint) {
+      setEmailStatus("Gmail endpoint is not configured.");
+      return;
+    }
+
+    if (!to) {
+      setEmailStatus("Add at least one recipient first.");
+      return;
+    }
+
+    const bccCount = bcc ? bcc.split(/[,;\s]+/).filter(Boolean).length : 0;
+    const recipientParts = [`To: ${to}`];
+
+    if (bccCount) {
+      recipientParts.push(`Bcc: ${plural(bccCount)}`);
+    }
+
+    button.setAttribute("aria-disabled", "true");
+    button.classList.add("is-busy");
+
+    try {
+      if (isContactGroupChecked()) {
+        // Ask the script how big the group is first, so the pop-up can show it.
+        setEmailStatus("Checking the contact group...");
+
+        const groupResult = await postToGmailScript(draftConfig.endpoint, { action: "groupCount" }, 30000);
+
+        if (groupResult.status !== "count") {
+          setEmailStatus(groupResult.status === "unauthorized"
+            ? "Sign in to Google as the secretary account in this browser."
+            : `Could not read the contact group. ${groupResult.message || "No reply from Gmail."}`);
+          return;
+        }
+
+        recipientParts.push(`Bcc: ${groupResult.group} contact group (${plural(groupResult.count)})`);
+      }
+
+      setEmailStatus("Preparing email...");
+      sendDialog.editor.innerHTML = await getEmailEditorHtml();
+      sendDialog.subject.textContent = getValue("[data-email-subject]") || parsedAnnouncement.title;
+      sendDialog.recipients.textContent = recipientParts.join("  ·  ");
+      setSendDialogStatus(lastSentAt
+        ? `Already sent at ${lastSentAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Sending again emails everyone again.`
+        : "");
+      setEmailStatus("");
+      sendDialog.dialog.showModal();
+      sendDialog.editor.scrollTop = 0;
+    } finally {
+      button.removeAttribute("aria-disabled");
+      button.classList.remove("is-busy");
+    }
+  }
+
+  async function confirmSend() {
+    const draftConfig = window.churchAdminGmailDraft || {};
+
+    if (sendDialog.sending) {
+      return;
+    }
+
+    if ((await getEmailScheduleImage()) && !sendDialog.editor.querySelector("img[data-schedule-image]")) {
+      setSendDialogStatus("The schedule picture was removed. Click Undo my edits to bring it back.");
+      return;
+    }
+
+    sendDialog.sending = true;
+    [sendDialog.confirm, sendDialog.cancel, sendDialog.reset].forEach((control) => {
+      control.disabled = true;
+    });
+    sendDialog.editor.setAttribute("contenteditable", "false");
+    setSendDialogStatus("Sending...");
+
+    try {
+      const fields = await getGmailScriptFields("send");
+      const result = await postToGmailScript(draftConfig.endpoint, fields, 60000);
+
+      if (result.status === "sent") {
+        lastSentAt = new Date();
+        sendDialog.sending = false;
+        sendDialog.dialog.close();
+        setEmailStatus("Email sent. It is in the secretary's Sent folder.");
+      } else if (result.status === "unauthorized") {
+        setSendDialogStatus("Not sent: sign in to Google as the secretary account in this browser.");
+      } else if (result.status === "error") {
+        setSendDialogStatus(`Not sent. ${result.message}`);
+      } else {
+        setSendDialogStatus("No reply from Gmail. Check the secretary's Sent folder before trying again.");
+      }
+    } catch {
+      setSendDialogStatus("Could not send. Check the secretary's Sent folder before trying again.");
+    } finally {
+      sendDialog.sending = false;
+      [sendDialog.confirm, sendDialog.cancel, sendDialog.reset].forEach((control) => {
+        control.disabled = false;
+      });
+      sendDialog.editor.setAttribute("contenteditable", "true");
+    }
+  }
+
+  function initSendDialog() {
+    if (!sendDialog.dialog) {
+      return;
+    }
+
+    sendDialog.editor.addEventListener("input", () => {
+      editedEmailHtml = sendDialog.editor.innerHTML;
+      editedEmailPlain = sendDialog.editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
     });
 
-    document.body.appendChild(form);
-    form.submit();
-    form.remove();
+    // Paste as plain text so formatting from other apps doesn't end up in the email.
+    sendDialog.editor.addEventListener("paste", (event) => {
+      event.preventDefault();
+      document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+    });
 
-    window.setTimeout(() => {
-      iframe.remove();
+    sendDialog.reset.addEventListener("click", async () => {
+      editedEmailHtml = null;
+      editedEmailPlain = "";
+      sendDialog.editor.innerHTML = await getEmailEditorHtml();
+      setSendDialogStatus("Edits undone.");
+    });
 
-      if (gmailWindow) {
-        gmailWindow.location.href = draftConfig.draftsUrl;
-      } else {
-        window.open(draftConfig.draftsUrl, "_blank");
+    sendDialog.cancel.addEventListener("click", () => {
+      sendDialog.dialog.close();
+    });
+
+    // Escape closes the pop-up, except while an email is being sent.
+    sendDialog.dialog.addEventListener("cancel", (event) => {
+      if (sendDialog.sending) {
+        event.preventDefault();
       }
-    }, 2500);
+    });
 
-    setEmailStatus("Gmail draft request sent. Opening Gmail drafts...");
-    return true;
+    sendDialog.confirm.addEventListener("click", confirmSend);
   }
 
   function escapePdfText(text) {
@@ -737,8 +943,16 @@
     return new Blob([pdf], { type: "application/pdf" });
   }
 
+  function getSafeTitleForFileName() {
+    return parsedAnnouncement.title.replace(/[^\w\s().-]/g, "").replace(/\s+/g, " ").trim() || "Weekly Schedule";
+  }
+
   function getPdfFileName() {
-    return `${parsedAnnouncement.title.replace(/[^\w\s().-]/g, "").replace(/\s+/g, " ").trim() || "Weekly Schedule"}.pdf`;
+    return `${getSafeTitleForFileName()}.pdf`;
+  }
+
+  function getScheduleImageFileName() {
+    return `${getSafeTitleForFileName()}.png`;
   }
 
   async function exportPdf() {
@@ -792,9 +1006,19 @@
     button.addEventListener("click", async (event) => {
       event.preventDefault();
 
+      // Show the result on the button itself, then put the label back.
+      const flash = (label) => {
+        clearTimeout(button.copiedTimer);
+        button.textContent = label;
+        button.copiedTimer = setTimeout(() => {
+          button.textContent = "Copy";
+        }, 2000);
+      };
+
       try {
-        await copyTextPart(button.dataset.copyText);
+        flash(await copyTextPart(button.dataset.copyText) ? "Copied ✓" : "Copy failed");
       } catch {
+        flash("Copy failed");
         setStatus("Browser blocked clipboard access. Use HTTPS or localhost.");
       }
     });
@@ -808,34 +1032,37 @@
     });
   });
 
-  document.querySelectorAll("[data-copy-html-email]").forEach((button) => {
+  document.querySelectorAll("[data-send-email]").forEach((button) => {
     button.addEventListener("click", async (event) => {
       event.preventDefault();
 
-      try {
-        await copyHtmlEmail();
-      } catch {
-        setEmailStatus("Browser blocked clipboard access. Use HTTPS or localhost.");
-      }
-    });
-  });
-
-  document.querySelectorAll("[data-preview-gmail]").forEach((button) => {
-    button.addEventListener("click", async (event) => {
-      event.preventDefault();
-
-      if (!parsedAnnouncement) {
-        setEmailStatus("Email is not ready.");
+      if (!parsedAnnouncement || button.getAttribute("aria-disabled") === "true") {
         return;
       }
 
       try {
-        await createGmailDraft();
+        await openSendDialog(button);
       } catch {
-        setEmailStatus("Could not create Gmail draft. Use Copy HTML Email and paste manually.");
+        setEmailStatus("Could not open the email. Try again.");
       }
     });
   });
 
+  // To and Bcc start as one line and grow to fit what's typed.
+  function initAutoGrow() {
+    document.querySelectorAll("textarea.auto-grow").forEach((textarea) => {
+      const fit = () => {
+        textarea.style.height = "auto";
+        textarea.style.height = `${textarea.scrollHeight + 2}px`;
+      };
+
+      textarea.addEventListener("input", fit);
+      window.addEventListener("resize", fit);
+      fit();
+    });
+  }
+
+  initSendDialog();
+  initAutoGrow();
   renderPreview();
 })();
