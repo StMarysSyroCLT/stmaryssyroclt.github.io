@@ -1,11 +1,16 @@
 /**
  * Google Apps Script project "v1.1 Admin Page Gmail" (church Google account).
- * Receives "Preview in Gmail" from admin/preview-send.html and creates a Gmail draft.
+ * Receives "Preview in Gmail" and "Send Email" from admin/preview-send.html and either
+ * creates a Gmail draft or sends the email.
  * This file is a reference copy; the live code runs in Apps Script. After editing it there,
  * redeploy with Deploy > Manage deployments > Edit > Version: New version so the URL in
  * admin/gmail-draft-config.js stays the same.
  *
+ * Needs the Gmail API and People API advanced services (Services > + in the editor).
+ *
  * Fields posted by the admin page:
+ *   action              "draft" (default), "send", or "groupCount"
+ *   includeContactGroup "yes" to Bcc everyone in CONTACT_GROUP_NAME (send only)
  *   to, bcc, subject, plainBody
  *   htmlBody            email with the schedule as an HTML table (used when there is no image)
  *   imageHtmlBody       email with <img src="cid:scheduleImage"> in place of the table
@@ -17,21 +22,56 @@ const DRAFTS_URL = "https://mail.google.com/mail/u/5/#drafts";
 const MAX_FIELD_LENGTH = 100000;
 const MAX_IMAGE_BASE64_LENGTH = 10000000;
 const SCHEDULE_IMAGE_CID = "scheduleImage";
+// Google Contacts label (in the secretary account) whose members are Bcc'd on Send Email.
+const CONTACT_GROUP_NAME = "DL-StMarysCLT";
 
+// action=draft (default): create a Gmail draft to review.
+// action=send: send the email straight away. Use this when the email has the schedule image:
+// Gmail's own editor drops inline images from API-created drafts when Send is pressed there.
+// action=groupCount: report how many addresses the contact group has, before sending.
 function doPost(event) {
   const activeUser = Session.getActiveUser().getEmail();
 
   if (activeUser !== ALLOWED_USER) {
-    return HtmlService.createHtmlOutput("Unauthorized");
+    return resultPage("unauthorized", "Unauthorized");
   }
 
-  const draft = normalizeDraft(event.parameter);
-
-  Gmail.Users.Drafts.create({
-    message: {
-      raw: buildRawMessage(draft)
+  if (event.parameter.action === "groupCount") {
+    try {
+      const count = getContactGroupEmails().length;
+      return resultPage("count", `${CONTACT_GROUP_NAME}: ${count} addresses.`, { count, group: CONTACT_GROUP_NAME });
+    } catch (error) {
+      return resultPage("error", error.message);
     }
-  }, "me");
+  }
+
+  const action = event.parameter.action === "send" ? "send" : "draft";
+
+  try {
+    const draft = normalizeDraft(event.parameter);
+
+    if (action === "send" && event.parameter.includeContactGroup === "yes") {
+      draft.bcc = uniqueAddresses(draft.bcc.concat(getContactGroupEmails()));
+    }
+
+    const raw = buildRawMessage(draft);
+
+    if (action === "send") {
+      Gmail.Users.Messages.send({ raw }, "me");
+      return resultPage("sent", "Email sent.");
+    }
+
+    Gmail.Users.Drafts.create({ message: { raw } }, "me");
+    return resultPage("drafted", "Draft created.");
+  } catch (error) {
+    return resultPage("error", `Could not ${action === "send" ? "send the email" : "create the draft"}: ${error.message}`);
+  }
+}
+
+// Shows the message and tells the admin page (which posted the form) how it went.
+// ALLOWALL lets this page load inside the admin page's hidden frame; Google blocks that by default.
+function resultPage(status, message, extra) {
+  const payload = JSON.stringify(Object.assign({ source: "stmarys-gmail", status, message }, extra || {}));
 
   return HtmlService.createHtmlOutput(`
     <!doctype html>
@@ -40,15 +80,16 @@ function doPost(event) {
         <meta charset="UTF-8">
       </head>
       <body>
-        <p>Draft created.</p>
+        <p>${message.replace(/[<>&]/g, "")}</p>
+        <script>window.top.postMessage(${payload.replace(/</g, "\\u003c")}, "*");</script>
       </body>
     </html>
-  `);
+  `).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function normalizeDraft(params) {
   const to = cleanField(params.to);
-  const bcc = cleanField(params.bcc || "");
+  const bcc = uniqueAddresses(splitAddresses(cleanField(params.bcc || "")));
   const subject = cleanField(params.subject);
   const plainBody = cleanField(params.plainBody);
   const scheduleImage = cleanImage(params.scheduleImage);
@@ -80,42 +121,24 @@ function normalizeDraft(params) {
 function buildRawMessage(draft) {
   const altBoundary = `stmarys_alt_${Date.now()}`;
   const relatedBoundary = `stmarys_rel_${Date.now()}`;
-  const htmlPart = [
-    "Content-Type: text/html; charset=UTF-8",
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    draft.htmlBody
-  ];
-
-  // With an image: text | related(html + inline PNG). Without: text | html, as before.
-  const richPart = draft.scheduleImage
-    ? [
-      `Content-Type: multipart/related; boundary="${relatedBoundary}"`,
-      "",
-      `--${relatedBoundary}`,
-      ...htmlPart,
-      "",
-      `--${relatedBoundary}`,
-      `Content-Type: image/png; name="${draft.scheduleImageName}"`,
-      "Content-Transfer-Encoding: base64",
-      `Content-ID: <${SCHEDULE_IMAGE_CID}>`,
-      `Content-Disposition: inline; filename="${draft.scheduleImageName}"`,
-      "",
-      wrapBase64(draft.scheduleImage),
-      "",
-      `--${relatedBoundary}--`
-    ]
-    : htmlPart;
-
   const headers = [
     `To: ${draft.to}`,
-    draft.bcc ? `Bcc: ${draft.bcc}` : "",
+    draft.bcc.length ? `Bcc: ${draft.bcc.join(",\r\n ")}` : "",
     `Subject: ${draft.subject}`,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/alternative; boundary="${altBoundary}"`
-  ].filter(Boolean).join("\r\n");
-  const message = [
-    headers,
+    "MIME-Version: 1.0"
+  ].filter(Boolean);
+  let htmlBody = draft.htmlBody;
+  let imageId = "";
+
+  if (draft.scheduleImage) {
+    // Same ID style and X-Attachment-Id header Gmail uses for its own inline images.
+    // (Gmail's editor still drops the image if the draft is sent from Gmail; use action=send.)
+    imageId = `ii_${Utilities.getUuid().replace(/-/g, "").slice(0, 16)}`;
+    htmlBody = htmlBody.split(`cid:${SCHEDULE_IMAGE_CID}`).join(`cid:${imageId}`);
+  }
+
+  const alternativePart = [
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
     "",
     `--${altBoundary}`,
     "Content-Type: text/plain; charset=UTF-8",
@@ -124,12 +147,111 @@ function buildRawMessage(draft) {
     draft.plainBody,
     "",
     `--${altBoundary}`,
-    ...richPart,
+    "Content-Type: text/html; charset=UTF-8",
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    htmlBody,
     "",
     `--${altBoundary}--`
+  ];
+
+  // With an image (same layout Gmail uses): related(alternative(text, html), PNG).
+  // Without: alternative(text, html), as before.
+  const body = imageId
+    ? [
+      `Content-Type: multipart/related; boundary="${relatedBoundary}"`,
+      "",
+      `--${relatedBoundary}`,
+      ...alternativePart,
+      "",
+      `--${relatedBoundary}`,
+      `Content-Type: image/png; name="${draft.scheduleImageName}"`,
+      `Content-Disposition: inline; filename="${draft.scheduleImageName}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-ID: <${imageId}>`,
+      `X-Attachment-Id: ${imageId}`,
+      "",
+      wrapBase64(draft.scheduleImage),
+      "",
+      `--${relatedBoundary}--`
+    ]
+    : alternativePart;
+
+  const message = [
+    headers.join("\r\n"),
+    ...body
   ].join("\r\n");
 
   return Utilities.base64EncodeWebSafe(message).replace(/=+$/, "");
+}
+
+// Email addresses of everyone in the CONTACT_GROUP_NAME contact label, via the People API.
+function getContactGroupEmails() {
+  let groups = [];
+  let pageToken;
+
+  do {
+    const page = People.ContactGroups.list({ pageSize: 1000, pageToken });
+    groups = groups.concat(page.contactGroups || []);
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+
+  const group = groups.find((item) => item.name === CONTACT_GROUP_NAME || item.formattedName === CONTACT_GROUP_NAME);
+
+  if (!group) {
+    throw new Error(`Contact group "${CONTACT_GROUP_NAME}" was not found in ${ALLOWED_USER}'s Google Contacts.`);
+  }
+
+  const members = People.ContactGroups.get(group.resourceName, { maxMembers: 5000 }).memberResourceNames || [];
+  const emails = [];
+
+  // getBatchGet takes at most 200 contacts per call.
+  for (let start = 0; start < members.length; start += 200) {
+    const batch = People.People.getBatchGet({
+      resourceNames: members.slice(start, start + 200),
+      personFields: "emailAddresses"
+    });
+
+    (batch.responses || []).forEach((response) => {
+      const addresses = response.person?.emailAddresses || [];
+      const primary = addresses.find((address) => address.metadata?.primary) || addresses[0];
+
+      if (primary?.value) {
+        emails.push(primary.value);
+      }
+    });
+  }
+
+  return uniqueAddresses(emails);
+}
+
+// Run once from the editor (select testContactGroup > Run) to grant contacts access and
+// check the group: the log shows how many addresses it found.
+function testContactGroup() {
+  Logger.log(`${CONTACT_GROUP_NAME}: ${getContactGroupEmails().length} addresses`);
+}
+
+function splitAddresses(value) {
+  return String(value || "").split(/[,;\s]+/).filter(Boolean);
+}
+
+// Valid-looking addresses only, without duplicates (case-insensitive), in their original order.
+function uniqueAddresses(addresses) {
+  const seen = {};
+
+  return addresses
+    .map((address) => String(address).trim())
+    .filter((address) => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(address))
+    .filter((address) => {
+      const key = address.toLowerCase();
+
+      if (seen[key]) {
+        return false;
+      }
+
+      seen[key] = true;
+      return true;
+    });
 }
 
 function cleanField(value) {

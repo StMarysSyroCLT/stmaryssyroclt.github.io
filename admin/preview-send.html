@@ -13,7 +13,7 @@
     <script src="auth.js?v=6" defer></script>
     <script src="announcement-data.js?v=2" defer></script>
     <script src="gmail-draft-config.js?v=3" defer></script>
-    <script src="announcement-actions.js?v=3" defer></script>
+    <script src="announcement-actions.js?v=15" defer></script>
   </head>
   <body data-requires-auth="true">
     <div class="app-shell">
@@ -102,7 +102,7 @@
             <div class="card-header">
               <div>
                 <h2>Email</h2>
-                <p>Prepare an email version for Gmail delivery.</p>
+                <p>Send Email sends it now from the secretary account with the schedule picture. A Gmail draft is for checking only: sending it from Gmail drops the picture.</p>
               </div>
             </div>
             <label>
@@ -112,6 +112,10 @@
             <label>
               Bcc
               <textarea rows="3" data-email-bcc></textarea>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" checked data-email-contact-group>
+              Also Bcc everyone in the DL-StMarysCLT contact group (Send Email only)
             </label>
             <label>
               Subject
@@ -128,7 +132,8 @@
             <div class="button-row">
               <a class="secondary-button" href="#" data-copy-html-email>Copy HTML Email</a>
               <a class="secondary-button" href="https://mail.google.com/">Open Gmail</a>
-              <a class="primary-button" href="#" data-preview-gmail>Preview in Gmail</a>
+              <a class="secondary-button" href="#" data-preview-gmail>Preview in Gmail</a>
+              <a class="primary-button" href="#" data-send-email>Send Email</a>
               <span class="inline-message" data-email-status></span>
             </div>
           </section>
