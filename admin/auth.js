@@ -11,11 +11,12 @@
 
   // After sign-in, go back to the admin page asked for, but only to an admin page here:
   // a link must not be able to send someone to another site after they sign in.
+  // Pages are addressed without ".html" (GitHub Pages serves contacts.html at /admin/contacts).
   function getRedirectTarget() {
-    const target = new URLSearchParams(window.location.search).get("redirect") || "";
-    return /^[a-z0-9-]+\.html$/i.test(target) && target.toLowerCase() !== "index.html"
+    const target = (new URLSearchParams(window.location.search).get("redirect") || "").replace(/\.html$/i, "");
+    return /^[a-z0-9-]+$/i.test(target) && target.toLowerCase() !== "index"
       ? target
-      : "new-announcement.html";
+      : "new-announcement";
   }
 
   async function hasActiveSession() {
@@ -27,8 +28,8 @@
   }
 
   function redirectToLogin() {
-    const currentPage = window.location.pathname.split("/").pop() || "new-announcement.html";
-    window.location.replace(`index.html?redirect=${encodeURIComponent(currentPage)}`);
+    const currentPage = window.location.pathname.split("/").pop().replace(/\.html$/i, "") || "new-announcement";
+    window.location.replace(`./?redirect=${encodeURIComponent(currentPage)}`);
   }
 
   function showAuthMessage(message) {
