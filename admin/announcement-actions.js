@@ -1,6 +1,8 @@
 (function () {
   const data = window.churchAdminAnnouncementData;
+  const SCHEDULE_IMAGE_CID = "scheduleImage";
   let parsedAnnouncement = null;
+  let scheduleImagePromise = null;
 
   function setStatus(message) {
     const status = document.querySelector("[data-action-status]");
@@ -204,7 +206,12 @@
     }
   }
 
-  function getEmailHtml() {
+  function getScheduleImageHtml(imageSrc) {
+    return `<img src="${escapeHtml(imageSrc)}" alt="${escapeHtml(parsedAnnouncement.title)}" width="668" style="display:block;width:100%;max-width:668px;height:auto;margin:22px auto 28px;border:1px solid #d8e3f0;">`;
+  }
+
+  // imageSrc: when given, the schedule is shown as the generated PNG instead of an HTML table.
+  function getEmailHtml(imageSrc) {
     const captionLines = parsedAnnouncement.caption
       .split(/\n+/)
       .filter((line) => line && line !== parsedAnnouncement.title);
@@ -235,7 +242,7 @@
         </div>
         <div style="background:#ffffff;border:1px solid #d8e3f0;border-top:0;padding:24px 26px 34px;">
           ${captionLines.map((line) => `<p style="font-size:16px;line-height:1.45;margin:0 0 20px;font-weight:400;color:#10233f;">${escapeHtml(line)}</p>`).join("")}
-          <table style="border-collapse:collapse;width:100%;margin:22px auto 28px;background:#ffffff;font-size:11px;table-layout:fixed;">
+          ${imageSrc ? getScheduleImageHtml(imageSrc) : `<table style="border-collapse:collapse;width:100%;margin:22px auto 28px;background:#ffffff;font-size:11px;table-layout:fixed;">
             <colgroup>
               <col style="width:16%;">
               <col style="width:22%;">
@@ -252,7 +259,7 @@
               </tr>
             </thead>
             <tbody>${scheduleRows}</tbody>
-          </table>
+          </table>`}
           <div style="text-align:left;font-size:14px;line-height:1.55;margin-top:12px;color:#10233f;">
             <h2 style="font-size:20px;line-height:1.25;margin:0 0 16px;font-weight:800;color:#10233f;">Announcements</h2>
             <ul style="margin:0;padding-left:20px;">${announcementItems}</ul>
@@ -263,11 +270,19 @@
     `;
   }
 
-  function renderEmailHtmlPreview() {
+  async function renderEmailHtmlPreview() {
     const preview = document.querySelector("[data-email-html-preview]");
 
-    if (preview && parsedAnnouncement) {
-      preview.innerHTML = getEmailHtml();
+    if (!preview || !parsedAnnouncement) {
+      return;
+    }
+
+    preview.innerHTML = getEmailHtml();
+
+    const scheduleImage = await getScheduleImageOrNull();
+
+    if (scheduleImage) {
+      preview.innerHTML = getEmailHtml(scheduleImage.dataUrl);
     }
   }
 
@@ -539,6 +554,40 @@
     return canvas;
   }
 
+  // Renders the schedule PNG once per page load; the email and the copy button share it.
+  function getScheduleImage() {
+    if (!scheduleImagePromise) {
+      scheduleImagePromise = renderScheduleTableToCanvas().then(async (canvas) => {
+        const dataUrl = canvas.toDataURL("image/png");
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+
+        return {
+          blob,
+          dataUrl,
+          base64: dataUrl.slice(dataUrl.indexOf(",") + 1)
+        };
+      });
+
+      scheduleImagePromise.catch(() => {
+        scheduleImagePromise = null;
+      });
+    }
+
+    return scheduleImagePromise;
+  }
+
+  async function getScheduleImageOrNull() {
+    if (!parsedAnnouncement?.scheduleRows.length) {
+      return null;
+    }
+
+    try {
+      return await getScheduleImage();
+    } catch {
+      return null;
+    }
+  }
+
   async function copySchedulePng() {
     const table = document.querySelector("[data-schedule-table]");
 
@@ -552,8 +601,7 @@
       return;
     }
 
-    const canvas = await renderScheduleTableToCanvas(table);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const { blob } = await getScheduleImage();
 
     if (!blob) {
       setStatus("Could not create PNG.");
@@ -589,7 +637,8 @@
       return false;
     }
 
-    const html = getEmailHtml();
+    const scheduleImage = await getScheduleImageOrNull();
+    const html = getEmailHtml(scheduleImage?.dataUrl);
     const plainText = `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
 
     if (navigator.clipboard && window.ClipboardItem) {
@@ -617,7 +666,7 @@
     return `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
   }
 
-  function createGmailDraft() {
+  async function createGmailDraft() {
     const draftConfig = window.churchAdminGmailDraft || {};
 
     if (!draftConfig.endpoint) {
@@ -625,7 +674,17 @@
       return copyHtmlEmail();
     }
 
+    // Open the tab before any await so the browser still treats it as a click-opened window.
     const gmailWindow = window.open("", "_blank");
+
+    if (gmailWindow) {
+      gmailWindow.document.write("<!doctype html><title>Creating Gmail Draft</title><p style=\"font:16px Arial,sans-serif;padding:24px;\">Creating Gmail draft...</p>");
+      gmailWindow.document.close();
+    }
+
+    setEmailStatus("Preparing schedule image...");
+
+    const scheduleImage = await getScheduleImageOrNull();
     const iframe = document.createElement("iframe");
     const form = document.createElement("form");
     const fields = {
@@ -633,12 +692,15 @@
       bcc: getValue("[data-email-bcc]"),
       subject: getValue("[data-email-subject]") || parsedAnnouncement.title,
       plainBody: getPlainEmailBody(),
+      // Table version: still used by an Apps Script that doesn't know about the image yet.
       htmlBody: getEmailHtml()
     };
 
-    if (gmailWindow) {
-      gmailWindow.document.write("<!doctype html><title>Creating Gmail Draft</title><p style=\"font:16px Arial,sans-serif;padding:24px;\">Creating Gmail draft...</p>");
-      gmailWindow.document.close();
+    if (scheduleImage) {
+      // The Apps Script attaches scheduleImage as an inline image referenced by cid:.
+      fields.imageHtmlBody = getEmailHtml(`cid:${SCHEDULE_IMAGE_CID}`);
+      fields.scheduleImage = scheduleImage.base64;
+      fields.scheduleImageName = getScheduleImageFileName();
     }
 
     iframe.name = "gmail-draft-submit";
@@ -737,8 +799,16 @@
     return new Blob([pdf], { type: "application/pdf" });
   }
 
+  function getSafeTitleForFileName() {
+    return parsedAnnouncement.title.replace(/[^\w\s().-]/g, "").replace(/\s+/g, " ").trim() || "Weekly Schedule";
+  }
+
   function getPdfFileName() {
-    return `${parsedAnnouncement.title.replace(/[^\w\s().-]/g, "").replace(/\s+/g, " ").trim() || "Weekly Schedule"}.pdf`;
+    return `${getSafeTitleForFileName()}.pdf`;
+  }
+
+  function getScheduleImageFileName() {
+    return `${getSafeTitleForFileName()}.png`;
   }
 
   async function exportPdf() {
