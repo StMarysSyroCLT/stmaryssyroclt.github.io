@@ -5,15 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Church Admin | Preview & Send</title>
     <link rel="icon" type="image/png" href="../images/favicon.png">
-    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/styles.css?v=17">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js" defer></script>
     <script src="firebase-config.js?v=6" defer></script>
-    <script src="auth.js?v=6" defer></script>
+    <script src="auth.js?v=9" defer></script>
     <script src="announcement-data.js?v=2" defer></script>
-    <script src="gmail-draft-config.js?v=2" defer></script>
-    <script src="announcement-actions.js?v=2" defer></script>
+    <script src="gmail-draft-config.js?v=3" defer></script>
+    <script src="gmail-script.js?v=3" defer></script>
+    <script src="announcement-actions.js?v=23" defer></script>
   </head>
   <body data-requires-auth="true">
     <div class="app-shell">
@@ -27,6 +28,7 @@
         </div>
         <nav class="nav">
           <a href="new-announcement.html">New Announcement</a>
+          <a href="contacts.html">DL / Contacts</a>
         </nav>
         <a class="ghost-button sign-out" href="index.html" data-sign-out>Sign out</a>
       </aside>
@@ -34,8 +36,8 @@
       <main class="content">
         <header class="page-header">
           <div>
-            <p class="eyebrow">Announcement Tool</p>
-            <h1>Preview &amp; Send</h1>
+            <p class="eyebrow">Preview &amp; Send</p>
+            <h1 class="schedule-heading" data-announcement-title>Weekly Schedule</h1>
           </div>
           <div class="button-row">
             <a class="secondary-button" href="new-announcement.html">Edit</a>
@@ -46,17 +48,7 @@
           <section class="card">
             <div class="card-header">
               <div>
-                <h2 data-announcement-title>Weekly Schedule</h2>
-                <p data-announcement-date></p>
-              </div>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div>
                 <h2>Schedule Image</h2>
-                <p>Preview of the weekly schedule table.</p>
               </div>
             </div>
             <div class="schedule-table-wrap">
@@ -86,54 +78,71 @@
             </div>
             <div class="message-parts">
               <div class="message-part">
-                <h3>Final Caption</h3>
+                <div class="message-part-header">
+                  <h3>Final Caption</h3>
+                  <a class="secondary-button small-button" href="#" data-copy-text="caption">Copy</a>
+                </div>
                 <pre class="message-preview" data-final-caption></pre>
-                <a class="secondary-button" href="#" data-copy-text="caption">Copy Final Caption</a>
               </div>
               <div class="message-part">
-                <h3>Final Announcements</h3>
+                <div class="message-part-header">
+                  <h3>Final Announcements</h3>
+                  <a class="secondary-button small-button" href="#" data-copy-text="announcements">Copy</a>
+                </div>
                 <div class="message-preview" data-final-announcements></div>
-                <a class="secondary-button" href="#" data-copy-text="announcements">Copy Final Announcements</a>
               </div>
             </div>
           </section>
 
-          <section class="card">
+          <section class="card email-card">
             <div class="card-header">
               <div>
                 <h2>Email</h2>
-                <p>Prepare an email version for Gmail delivery.</p>
               </div>
             </div>
-            <label>
-              Recipients
-              <textarea rows="3" data-email-recipients>vicar@stmarysyroclt.org</textarea>
-            </label>
-            <label>
-              Bcc
-              <textarea rows="3" data-email-bcc></textarea>
-            </label>
             <label>
               Subject
               <input data-email-subject>
             </label>
             <label>
-              Email Preview
-              <textarea rows="10" data-email-preview></textarea>
+              To
+              <textarea rows="1" class="auto-grow" data-email-recipients>vicar@stmarysyroclt.org</textarea>
             </label>
-            <div>
-              <label>HTML Preview</label>
-              <div class="email-preview-html" data-email-html-preview></div>
+            <div class="field-group">
+              <label>
+                Bcc
+                <textarea rows="1" class="auto-grow" placeholder="Optional: extra addresses, separated by commas" data-email-bcc></textarea>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" checked data-email-contact-group>
+                Also Bcc everyone in the DL-StMarysCLT contact group
+              </label>
             </div>
-            <div class="button-row">
-              <a class="secondary-button" href="#" data-copy-html-email>Copy HTML Email</a>
-              <a class="secondary-button" href="https://mail.google.com/">Open Gmail</a>
-              <a class="primary-button" href="#" data-preview-gmail>Preview in Gmail</a>
+            <div class="button-row email-actions">
               <span class="inline-message" data-email-status></span>
+              <a class="primary-button" href="#" data-send-email>Preview &amp; Send Email</a>
             </div>
           </section>
         </div>
       </main>
     </div>
+
+    <dialog class="send-dialog" data-send-dialog aria-labelledby="send-dialog-title">
+      <div class="send-dialog-inner">
+        <header class="send-dialog-header">
+          <p class="eyebrow">Send Email</p>
+          <h2 id="send-dialog-title" data-send-subject></h2>
+          <p class="send-dialog-recipients" data-send-recipients></p>
+        </header>
+        <p class="send-dialog-hint">Click into the email to fix any wording. The schedule picture can't be edited here: change the pasted Doc for that.</p>
+        <div class="send-dialog-email" contenteditable="true" spellcheck="true" data-send-editor></div>
+        <div class="send-dialog-actions">
+          <button class="ghost-button" type="button" data-send-reset>Undo my edits</button>
+          <span class="inline-message" data-send-dialog-status></span>
+          <button class="secondary-button" type="button" data-send-cancel>Cancel</button>
+          <button class="primary-button" type="button" data-send-confirm>Send</button>
+        </div>
+      </div>
+    </dialog>
   </body>
 </html>
