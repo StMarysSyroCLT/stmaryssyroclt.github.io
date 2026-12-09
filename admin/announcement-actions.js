@@ -631,7 +631,8 @@
     }
 
     await navigator.clipboard.writeText(text);
-    setStatus(part === "announcements" ? "Final announcements copied." : "Final caption copied.");
+    setStatus("");
+    return true;
   }
 
   function getPlainEmailBody() {
@@ -1049,9 +1050,19 @@
     button.addEventListener("click", async (event) => {
       event.preventDefault();
 
+      // Show the result on the button itself, then put the label back.
+      const flash = (label) => {
+        clearTimeout(button.copiedTimer);
+        button.textContent = label;
+        button.copiedTimer = setTimeout(() => {
+          button.textContent = "Copy";
+        }, 2000);
+      };
+
       try {
-        await copyTextPart(button.dataset.copyText);
+        flash(await copyTextPart(button.dataset.copyText) ? "Copied ✓" : "Copy failed");
       } catch {
+        flash("Copy failed");
         setStatus("Browser blocked clipboard access. Use HTTPS or localhost.");
       }
     });
