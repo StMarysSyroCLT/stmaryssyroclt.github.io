@@ -7,33 +7,33 @@ const pathPrefix = currentPath.includes('/website%20pages/about/') || currentPat
 
 const navbarFallback = `
 <header class="site-header">
-  <a class="site-brand" data-href="index.html" href="index.html" aria-label="St. Mary's Syro-Malabar Catholic Church home">
+  <a class="site-brand" data-href="./" href="./" aria-label="St. Mary's Syro-Malabar Catholic Church home">
     <img data-src="images/navbarImage.png" src="images/navbarImage.png" alt="St. Mary's Syro-Malabar Catholic Church">
   </a>
   <input class="menu-checkbox" type="checkbox" id="menu-toggle" aria-label="Open navigation menu">
   <label class="menu-button" for="menu-toggle"><span></span><span></span><span></span></label>
   <nav class="site-nav" aria-label="Main navigation">
-    <a data-page="home" data-href="index.html" href="index.html">Home</a>
+    <a data-page="home" data-href="./" href="./">Home</a>
     <details class="nav-dropdown">
       <summary>About</summary>
       <div class="dropdown-menu">
-        <a data-page="parish-history" data-section="about" data-href="website%20pages/about/parish-history.html" href="website%20pages/about/parish-history.html">Parish History</a>
-        <a data-page="diocese-history" data-section="about" data-href="website%20pages/about/diocese-history.html" href="website%20pages/about/diocese-history.html">Diocese History</a>
-        <a data-page="syro-malabar-church" data-section="about" data-href="website%20pages/about/syro-malabar-church.html" href="website%20pages/about/syro-malabar-church.html">Syro-Malabar Church</a>
-        <a data-page="our-parish-vicar" data-section="about" data-href="website%20pages/about/our-parish-vicar.html" href="website%20pages/about/our-parish-vicar.html">Our Parish Vicar</a>
-        <a data-page="bulletins" data-section="about" data-href="website%20pages/about/bulletins.html" href="website%20pages/about/bulletins.html">Bulletins</a>
+        <a data-page="parish-history" data-section="about" data-href="website%20pages/about/parish-history" href="website%20pages/about/parish-history">Parish History</a>
+        <a data-page="diocese-history" data-section="about" data-href="website%20pages/about/diocese-history" href="website%20pages/about/diocese-history">Diocese History</a>
+        <a data-page="syro-malabar-church" data-section="about" data-href="website%20pages/about/syro-malabar-church" href="website%20pages/about/syro-malabar-church">Syro-Malabar Church</a>
+        <a data-page="our-parish-vicar" data-section="about" data-href="website%20pages/about/our-parish-vicar" href="website%20pages/about/our-parish-vicar">Our Parish Vicar</a>
+        <a data-page="bulletins" data-section="about" data-href="website%20pages/about/bulletins" href="website%20pages/about/bulletins">Bulletins</a>
       </div>
     </details>
     <details class="nav-dropdown">
       <summary>Liturgy</summary>
       <div class="dropdown-menu">
-        <a data-page="liturgical-books" data-section="liturgy" data-href="website%20pages/liturgy/liturgical-books.html" href="website%20pages/liturgy/liturgical-books.html">Liturgical Books</a>
-        <a data-page="sacraments" data-section="liturgy" data-href="website%20pages/liturgy/sacraments.html" href="website%20pages/liturgy/sacraments.html">Sacraments</a>
+        <a data-page="liturgical-books" data-section="liturgy" data-href="website%20pages/liturgy/liturgical-books" href="website%20pages/liturgy/liturgical-books">Liturgical Books</a>
+        <a data-page="sacraments" data-section="liturgy" data-href="website%20pages/liturgy/sacraments" href="website%20pages/liturgy/sacraments">Sacraments</a>
       </div>
     </details>
-    <a data-href="index.html#mass-times" href="index.html#mass-times">Mass Schedule</a>
-    <a data-page="ministries" data-href="website%20pages/ministries.html" href="website%20pages/ministries.html">Ministries</a>
-    <a data-page="contact" data-href="website%20pages/contact.html" href="website%20pages/contact.html">Contact</a>
+    <a data-href="./#mass-times" href="./#mass-times">Mass Schedule</a>
+    <a data-page="ministries" data-href="website%20pages/ministries" href="website%20pages/ministries">Ministries</a>
+    <a data-page="contact" data-href="website%20pages/contact" href="website%20pages/contact">Contact</a>
     <a class="nav-button" href="https://stthomas.parishon.net/charlotte/site/login" target="_blank" rel="noopener noreferrer">Parish On Net</a>
   </nav>
 </header>`;
