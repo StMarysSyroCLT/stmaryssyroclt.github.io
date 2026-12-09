@@ -635,36 +635,6 @@
     setStatus(part === "announcements" ? "Final announcements copied." : "Final caption copied.");
   }
 
-  async function copyHtmlEmail() {
-    if (!parsedAnnouncement) {
-      setEmailStatus("Email is not ready.");
-      return false;
-    }
-
-    const html = stripEditorMarkers(await getEmailEditorHtml());
-    const plainText = getEmailPlainText();
-
-    if (navigator.clipboard && window.ClipboardItem) {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "text/html": new Blob([html], { type: "text/html" }),
-          "text/plain": new Blob([plainText], { type: "text/plain" })
-        })
-      ]);
-      setEmailStatus("HTML email copied. Paste it into Gmail.");
-      return true;
-    }
-
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(plainText);
-      setEmailStatus("Plain text email copied. HTML copy is not supported in this browser.");
-      return true;
-    }
-
-    setEmailStatus("Clipboard copy is not supported in this browser.");
-    return false;
-  }
-
   function getPlainEmailBody() {
     return `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
   }
@@ -786,47 +756,6 @@
       form.submit();
       form.remove();
     });
-  }
-
-  async function createGmailDraft() {
-    const draftConfig = window.churchAdminGmailDraft || {};
-
-    if (!draftConfig.endpoint) {
-      setEmailStatus("Gmail draft endpoint is not configured. HTML email copied instead.");
-      return copyHtmlEmail();
-    }
-
-    // Open the tab before any await so the browser still treats it as a click-opened window.
-    const gmailWindow = window.open("", "_blank");
-
-    if (gmailWindow) {
-      gmailWindow.document.write("<!doctype html><title>Creating Gmail Draft</title><p style=\"font:16px Arial,sans-serif;padding:24px;\">Creating Gmail draft...</p>");
-      gmailWindow.document.close();
-    }
-
-    setEmailStatus("Creating Gmail draft...");
-
-    const fields = await getGmailScriptFields("draft");
-    const result = await postToGmailScript(draftConfig.endpoint, fields, 15000);
-
-    if (result.status === "error" || result.status === "unauthorized") {
-      gmailWindow?.close();
-      setEmailStatus(result.status === "unauthorized"
-        ? "Gmail draft not created: sign in to Google as the secretary account in this browser."
-        : result.message);
-      return false;
-    }
-
-    if (gmailWindow) {
-      gmailWindow.location.href = draftConfig.draftsUrl;
-    } else {
-      window.open(draftConfig.draftsUrl, "_blank");
-    }
-
-    setEmailStatus(fields.scheduleImage
-      ? "Draft created. Use Preview & Send Email here to send it: sending from Gmail drops the schedule picture."
-      : "Draft created. Opening Gmail drafts...");
-    return true;
   }
 
   const sendDialog = {
@@ -1137,18 +1066,6 @@
     });
   });
 
-  document.querySelectorAll("[data-copy-html-email]").forEach((button) => {
-    button.addEventListener("click", async (event) => {
-      event.preventDefault();
-
-      try {
-        await copyHtmlEmail();
-      } catch {
-        setEmailStatus("Browser blocked clipboard access. Use HTTPS or localhost.");
-      }
-    });
-  });
-
   document.querySelectorAll("[data-send-email]").forEach((button) => {
     button.addEventListener("click", async (event) => {
       event.preventDefault();
@@ -1161,23 +1078,6 @@
         await openSendDialog(button);
       } catch {
         setEmailStatus("Could not open the email. Try again.");
-      }
-    });
-  });
-
-  document.querySelectorAll("[data-preview-gmail]").forEach((button) => {
-    button.addEventListener("click", async (event) => {
-      event.preventDefault();
-
-      if (!parsedAnnouncement) {
-        setEmailStatus("Email is not ready.");
-        return;
-      }
-
-      try {
-        await createGmailDraft();
-      } catch {
-        setEmailStatus("Could not create Gmail draft. Use Copy HTML Email and paste manually.");
       }
     });
   });
