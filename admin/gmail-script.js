@@ -69,5 +69,48 @@
     });
   }
 
-  window.churchAdminGmailScript = { post: postToGmailScript };
+  // Changes (send, draft, add/edit/remove contacts) need the script's session key. The script
+  // only replies to the church site, so other websites can't get the key. Kept in memory only.
+  const READ_ACTIONS = ["session", "groupCount", "listGroup"];
+  let sessionKey = null;
+
+  async function getSessionKey(endpoint) {
+    const reply = await postToGmailScript(endpoint, { action: "session" }, 30000);
+
+    if (reply.status === "session" && reply.token) {
+      sessionKey = reply.token;
+    }
+
+    return reply;
+  }
+
+  async function post(endpoint, fields, timeoutMs) {
+    if (READ_ACTIONS.includes(fields.action)) {
+      return postToGmailScript(endpoint, fields, timeoutMs);
+    }
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (!sessionKey) {
+        const reply = await getSessionKey(endpoint);
+
+        if (!sessionKey) {
+          // Not signed in as the secretary, no reply, etc.: report that instead.
+          return reply;
+        }
+      }
+
+      const result = await postToGmailScript(endpoint, { ...fields, token: sessionKey }, timeoutMs);
+
+      if (result.status !== "badToken") {
+        return result;
+      }
+
+      // The key expired (nothing was changed): get a new one and try once more.
+      sessionKey = null;
+    }
+
+    return { status: "error", message: "Could not start a session with Gmail. Reload the page and try again." };
+  }
+
+  window.churchAdminGmailScript = { post };
 })();

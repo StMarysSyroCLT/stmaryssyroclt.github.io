@@ -9,8 +9,12 @@
  * Needs the Gmail API and People API advanced services (Services > + in the editor), and the
  * scopes listed in appsscript.json (see the reference copy next to this file).
  *
+ * Security: replies go only to ALLOWED_ORIGINS, and every action that changes something needs
+ * the session key from action=session (see below).
+ *
  * Fields posted by the admin page:
- *   action              "draft" (default), "send", "groupCount", "listGroup",
+ *   token               session key, required for everything except session/groupCount/listGroup
+ *   action              "session", "draft" (default), "send", "groupCount", "listGroup",
  *                       "addMember" (name, email), "updateMember" (id, name, email)
  *                       or "removeMember" (id)
  *   includeContactGroup "yes" to Bcc everyone in CONTACT_GROUP_NAME (send only)
@@ -28,15 +32,43 @@ const SCHEDULE_IMAGE_CID = "scheduleImage";
 // Google Contacts label (in the secretary account) whose members are Bcc'd on Send Email.
 const CONTACT_GROUP_NAME = "DL-StMarysCLT";
 
+// Security: the script only answers pages on these sites. Any website could post to this
+// script while the secretary is signed in to Google; replies go only to these origins, so other
+// sites can't read them. Localhost is for testing the admin pages before they go live.
+const ALLOWED_ORIGINS = [
+  "https://stmarysyroclt.org",
+  "https://www.stmarysyroclt.org",
+  "https://stmaryssyroclt.github.io",
+  "http://localhost:8000",
+  "http://127.0.0.1:8000"
+];
+// Actions that only read. Everything else (send, draft, add/edit/remove contacts) changes
+// something and must carry the session key, which only the allowed sites can read.
+const READ_ACTIONS = ["session", "groupCount", "listGroup"];
+const SESSION_KEY_NAME = "adminSessionKey";
+const SESSION_KEY_SECONDS = 21600; // 6 hours, the longest Apps Script's cache keeps anything
+
 // action=draft (default): create a Gmail draft to review.
 // action=send: send the email straight away. Use this when the email has the schedule image:
 // Gmail's own editor drops inline images from API-created drafts when Send is pressed there.
 // action=groupCount: report how many addresses the contact group has, before sending.
+// action=session: hand the admin page the session key it needs for any change.
 function doPost(event) {
   const activeUser = Session.getActiveUser().getEmail();
 
   if (activeUser !== ALLOWED_USER) {
     return resultPage("unauthorized", "Unauthorized");
+  }
+
+  const requested = String(event.parameter.action || "draft");
+
+  if (requested === "session") {
+    return resultPage("session", "Ready.", { token: getSessionKey(true) });
+  }
+
+  if (READ_ACTIONS.indexOf(requested) === -1 && !isValidSessionKey(event.parameter.token)) {
+    // Nothing was changed. The admin page gets a new key and tries again.
+    return resultPage("badToken", "Session expired. Try again.");
   }
 
   const contactAction = handleContactAction(event.parameter);
@@ -98,10 +130,34 @@ function doGet() {
   return HtmlService.createHtmlOutput(`<p style="font:16px Arial,sans-serif;padding:24px;">${message}</p>`);
 }
 
+// A random key kept in the secretary's own script cache. Pages on ALLOWED_ORIGINS get it with
+// action=session; other sites can ask too but never see the reply.
+function getSessionKey(create) {
+  const cache = CacheService.getUserCache();
+  let key = cache.get(SESSION_KEY_NAME);
+
+  if (!key && create) {
+    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "");
+  }
+
+  if (key) {
+    cache.put(SESSION_KEY_NAME, key, SESSION_KEY_SECONDS);
+  }
+
+  return key;
+}
+
+function isValidSessionKey(value) {
+  const key = getSessionKey(false);
+  return Boolean(key && typeof value === "string" && value === key);
+}
+
 // Shows the message and tells the admin page (which posted the form) how it went.
 // ALLOWALL lets this page load inside the admin page's hidden frame; Google blocks that by default.
+// The reply is posted only to ALLOWED_ORIGINS: the browser drops it for any other site.
 function resultPage(status, message, extra) {
   const payload = JSON.stringify(Object.assign({ source: "stmarys-gmail", status, message }, extra || {}));
+  const origins = JSON.stringify(ALLOWED_ORIGINS);
 
   return HtmlService.createHtmlOutput(`
     <!doctype html>
@@ -111,7 +167,11 @@ function resultPage(status, message, extra) {
       </head>
       <body>
         <p>${message.replace(/[<>&]/g, "")}</p>
-        <script>window.top.postMessage(${payload.replace(/</g, "\\u003c")}, "*");</script>
+        <script>
+          ${origins}.forEach(function (origin) {
+            window.top.postMessage(${payload.replace(/</g, "\\u003c")}, origin);
+          });
+        </script>
       </body>
     </html>
   `).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
