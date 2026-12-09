@@ -1,15 +1,17 @@
 /**
  * Google Apps Script project "v1.1 Admin Page Gmail" (church Google account).
- * Receives "Preview in Gmail" and "Send Email" from admin/preview-send.html and either
- * creates a Gmail draft or sends the email.
+ * Sends the weekly email for admin/preview-send.html, and lists, adds and removes people in
+ * the DL-StMarysCLT contact group for admin/contacts.html.
  * This file is a reference copy; the live code runs in Apps Script. After editing it there,
  * redeploy with Deploy > Manage deployments > Edit > Version: New version so the URL in
  * admin/gmail-draft-config.js stays the same.
  *
- * Needs the Gmail API and People API advanced services (Services > + in the editor).
+ * Needs the Gmail API and People API advanced services (Services > + in the editor), and the
+ * scopes listed in appsscript.json (see the reference copy next to this file).
  *
  * Fields posted by the admin page:
- *   action              "draft" (default), "send", or "groupCount"
+ *   action              "draft" (default), "send", "groupCount", "listGroup",
+ *                       "addMember" (name, email) or "removeMember" (id)
  *   includeContactGroup "yes" to Bcc everyone in CONTACT_GROUP_NAME (send only)
  *   to, bcc, subject, plainBody
  *   htmlBody            email with the schedule as an HTML table (used when there is no image)
@@ -34,6 +36,12 @@ function doPost(event) {
 
   if (activeUser !== ALLOWED_USER) {
     return resultPage("unauthorized", "Unauthorized");
+  }
+
+  const contactAction = handleContactAction(event.parameter);
+
+  if (contactAction) {
+    return contactAction;
   }
 
   if (event.parameter.action === "groupCount") {
@@ -207,7 +215,71 @@ function buildRawMessage(draft) {
 }
 
 // Email addresses of everyone in the CONTACT_GROUP_NAME contact label, via the People API.
-function getContactGroupEmails() {
+// DL / Contacts page: list, add and remove people in the contact group. Returns null for
+// other actions. Removing only takes someone off the label: the contact stays in Google Contacts.
+function handleContactAction(params) {
+  const action = params.action;
+
+  if (action !== "listGroup" && action !== "addMember" && action !== "removeMember") {
+    return null;
+  }
+
+  try {
+    const group = getContactGroup();
+
+    if (action === "listGroup") {
+      const members = getContactGroupMembers(group);
+      return resultPage("members", `${CONTACT_GROUP_NAME}: ${members.length} people.`, { group: CONTACT_GROUP_NAME, members });
+    }
+
+    if (action === "addMember") {
+      const email = String(params.email || "").trim();
+      const name = cleanField(params.name || "").slice(0, 200);
+
+      if (uniqueAddresses([email]).length !== 1) {
+        throw new Error("That email address doesn't look right.");
+      }
+
+      const members = getContactGroupMembers(group);
+
+      if (members.some((member) => member.email.toLowerCase() === email.toLowerCase())) {
+        throw new Error(`${email} is already in ${CONTACT_GROUP_NAME}.`);
+      }
+
+      const existing = findContactByEmail(email);
+      let member;
+
+      if (existing) {
+        People.ContactGroups.Members.modify({ resourceNamesToAdd: [existing.resourceName] }, group.resourceName);
+        member = toMember(existing);
+      } else {
+        const created = People.People.createContact({
+          names: name ? [{ unstructuredName: name }] : [],
+          emailAddresses: [{ value: email }],
+          memberships: [{ contactGroupMembership: { contactGroupResourceName: group.resourceName } }]
+        });
+        member = toMember(created);
+      }
+
+      return resultPage("added", `Added ${member.email} to ${CONTACT_GROUP_NAME}.`, { member });
+    }
+
+    // removeMember: only people currently in the group can be removed.
+    const id = String(params.id || "");
+    const memberIds = People.ContactGroups.get(group.resourceName, { maxMembers: 5000 }).memberResourceNames || [];
+
+    if (memberIds.indexOf(id) === -1) {
+      throw new Error(`That person is no longer in ${CONTACT_GROUP_NAME}.`);
+    }
+
+    People.ContactGroups.Members.modify({ resourceNamesToRemove: [id] }, group.resourceName);
+    return resultPage("removed", `Removed from ${CONTACT_GROUP_NAME}.`, { id });
+  } catch (error) {
+    return resultPage("error", error.message);
+  }
+}
+
+function getContactGroup() {
   let groups = [];
   let pageToken;
 
@@ -223,27 +295,59 @@ function getContactGroupEmails() {
     throw new Error(`Contact group "${CONTACT_GROUP_NAME}" was not found in ${ALLOWED_USER}'s Google Contacts.`);
   }
 
-  const members = People.ContactGroups.get(group.resourceName, { maxMembers: 5000 }).memberResourceNames || [];
-  const emails = [];
+  return group;
+}
+
+// Everyone in the group with an email address: [{ id, name, email }], sorted by name.
+function getContactGroupMembers(group) {
+  const memberIds = People.ContactGroups.get((group || getContactGroup()).resourceName, { maxMembers: 5000 }).memberResourceNames || [];
+  const members = [];
 
   // getBatchGet takes at most 200 contacts per call.
-  for (let start = 0; start < members.length; start += 200) {
+  for (let start = 0; start < memberIds.length; start += 200) {
     const batch = People.People.getBatchGet({
-      resourceNames: members.slice(start, start + 200),
-      personFields: "emailAddresses"
+      resourceNames: memberIds.slice(start, start + 200),
+      personFields: "names,emailAddresses"
     });
 
     (batch.responses || []).forEach((response) => {
-      const addresses = response.person?.emailAddresses || [];
-      const primary = addresses.find((address) => address.metadata?.primary) || addresses[0];
+      if (response.person) {
+        const member = toMember(response.person);
 
-      if (primary?.value) {
-        emails.push(primary.value);
+        if (member.email) {
+          members.push(member);
+        }
       }
     });
   }
 
-  return uniqueAddresses(emails);
+  return members.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, "en", { sensitivity: "base" }));
+}
+
+function toMember(person) {
+  const addresses = person.emailAddresses || [];
+  const primary = addresses.find((address) => address.metadata?.primary) || addresses[0];
+  const names = person.names || [];
+  const name = (names.find((item) => item.metadata?.primary) || names[0])?.displayName
+    || names[0]?.unstructuredName || "";
+
+  return { id: person.resourceName, name, email: primary?.value || "" };
+}
+
+// An existing contact with exactly this email, so adding someone doesn't create a duplicate.
+function findContactByEmail(email) {
+  // Google's contact search needs a warm-up request before it returns fresh results.
+  People.People.searchContacts({ query: "", readMask: "emailAddresses" });
+
+  const results = People.People.searchContacts({ query: email, readMask: "names,emailAddresses", pageSize: 30 }).results || [];
+  const match = results.find((result) => (result.person?.emailAddresses || [])
+    .some((address) => String(address.value).toLowerCase() === email.toLowerCase()));
+
+  return match ? match.person : null;
+}
+
+function getContactGroupEmails() {
+  return uniqueAddresses(getContactGroupMembers().map((member) => member.email));
 }
 
 // Run once from the editor (select testContactGroup > Run) to grant contacts access and

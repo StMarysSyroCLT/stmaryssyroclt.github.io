@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Church Admin | DL / Contacts</title>
+    <link rel="icon" type="image/png" href="../images/favicon.png">
+    <link rel="stylesheet" href="css/styles.css?v=11">
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js" defer></script>
+    <script src="firebase-config.js?v=6" defer></script>
+    <script src="auth.js?v=6" defer></script>
+    <script src="gmail-draft-config.js?v=3" defer></script>
+    <script src="gmail-script.js?v=1" defer></script>
+    <script src="contacts.js?v=1" defer></script>
+  </head>
+  <body data-requires-auth="true">
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">CA</span>
+          <div>
+            <strong>Church Admin</strong>
+            <small>Weekly announcements</small>
+          </div>
+        </div>
+        <nav class="nav">
+          <a href="new-announcement.html">New Announcement</a>
+          <a class="active" href="contacts.html">DL / Contacts</a>
+        </nav>
+        <a class="ghost-button sign-out" href="index.html" data-sign-out>Sign out</a>
+      </aside>
+
+      <main class="content">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Distribution List</p>
+            <h1>DL / Contacts</h1>
+          </div>
+          <div class="button-row">
+            <button class="secondary-button" type="button" data-contacts-refresh>Refresh</button>
+          </div>
+        </header>
+
+        <div class="stack">
+          <section class="card">
+            <form class="add-contact-form" data-add-contact>
+              <h2>Add a person</h2>
+              <label>
+                Name
+                <input name="name" autocomplete="off" placeholder="Optional">
+              </label>
+              <label>
+                Email
+                <input name="email" type="email" autocomplete="off" required>
+              </label>
+              <button class="primary-button" type="submit">Add to DL</button>
+            </form>
+            <p class="inline-message" data-add-status></p>
+          </section>
+
+          <section class="card contacts-card">
+            <div class="contacts-toolbar">
+              <h2 data-contacts-title>DL-StMarysCLT</h2>
+              <input type="search" placeholder="Search name or email" aria-label="Search name or email" data-contacts-search>
+            </div>
+            <p class="inline-message" data-contacts-status>Loading contacts...</p>
+            <div class="schedule-table-wrap contacts-table-wrap" hidden data-contacts-wrap>
+              <table class="schedule-table contacts-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th><span class="visually-hidden">Remove</span></th>
+                  </tr>
+                </thead>
+                <tbody data-contacts-body></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>
