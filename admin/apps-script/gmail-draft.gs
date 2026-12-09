@@ -11,7 +11,8 @@
  *
  * Fields posted by the admin page:
  *   action              "draft" (default), "send", "groupCount", "listGroup",
- *                       "addMember" (name, email) or "removeMember" (id)
+ *                       "addMember" (name, email), "updateMember" (id, name, email)
+ *                       or "removeMember" (id)
  *   includeContactGroup "yes" to Bcc everyone in CONTACT_GROUP_NAME (send only)
  *   to, bcc, subject, plainBody
  *   htmlBody            email with the schedule as an HTML table (used when there is no image)
@@ -215,12 +216,13 @@ function buildRawMessage(draft) {
 }
 
 // Email addresses of everyone in the CONTACT_GROUP_NAME contact label, via the People API.
-// DL / Contacts page: list, add and remove people in the contact group. Returns null for
+// DL / Contacts page: list, add, edit and remove people in the contact group. Returns null for
 // other actions. Removing only takes someone off the label: the contact stays in Google Contacts.
+// Editing changes the contact itself, so the new name and email show everywhere in Google Contacts.
 function handleContactAction(params) {
   const action = params.action;
 
-  if (action !== "listGroup" && action !== "addMember" && action !== "removeMember") {
+  if (["listGroup", "addMember", "updateMember", "removeMember"].indexOf(action) === -1) {
     return null;
   }
 
@@ -264,7 +266,7 @@ function handleContactAction(params) {
       return resultPage("added", `Added ${member.email} to ${CONTACT_GROUP_NAME}.`, { member });
     }
 
-    // removeMember: only people currently in the group can be removed.
+    // updateMember and removeMember: only people currently in the group.
     const id = String(params.id || "");
     const memberIds = People.ContactGroups.get(group.resourceName, { maxMembers: 5000 }).memberResourceNames || [];
 
@@ -272,11 +274,48 @@ function handleContactAction(params) {
       throw new Error(`That person is no longer in ${CONTACT_GROUP_NAME}.`);
     }
 
+    if (action === "updateMember") {
+      const member = updateMember(group, id, cleanField(params.name || "").slice(0, 200), String(params.email || "").trim());
+      return resultPage("updated", `Saved ${member.email}.`, { member });
+    }
+
     People.ContactGroups.Members.modify({ resourceNamesToRemove: [id] }, group.resourceName);
     return resultPage("removed", `Removed from ${CONTACT_GROUP_NAME}.`, { id });
   } catch (error) {
     return resultPage("error", error.message);
   }
+}
+
+// Changes the contact's name and its primary email (other addresses are kept).
+function updateMember(group, id, name, email) {
+  if (uniqueAddresses([email]).length !== 1) {
+    throw new Error("That email address doesn't look right.");
+  }
+
+  const duplicate = getContactGroupMembers(group)
+    .find((member) => member.id !== id && member.email.toLowerCase() === email.toLowerCase());
+
+  if (duplicate) {
+    throw new Error(`${email} is already in ${CONTACT_GROUP_NAME}${duplicate.name ? ` (${duplicate.name})` : ""}.`);
+  }
+
+  const person = People.People.get(id, { personFields: "names,emailAddresses" });
+  const addresses = person.emailAddresses || [];
+  const primaryIndex = Math.max(0, addresses.findIndex((address) => address.metadata?.primary));
+  // The edited address goes first, which makes it the main one; the others are kept after it.
+  const emailAddresses = [{ value: email, type: addresses[primaryIndex]?.type }]
+    .concat(addresses
+      .filter((address, index) => index !== primaryIndex && address.value.toLowerCase() !== email.toLowerCase())
+      .map((address) => ({ value: address.value, type: address.type })));
+
+  const updated = People.People.updateContact({
+    etag: person.etag,
+    names: name ? [{ unstructuredName: name }] : [],
+    emailAddresses
+  }, id, { updatePersonFields: "names,emailAddresses", personFields: "names,emailAddresses" });
+
+  // Report the values just saved: Google can take a moment to fill in display names.
+  return { id: updated.resourceName || id, name, email };
 }
 
 function getContactGroup() {
