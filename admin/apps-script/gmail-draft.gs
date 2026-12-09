@@ -34,13 +34,12 @@ const CONTACT_GROUP_NAME = "DL-StMarysCLT";
 
 // Security: the script only answers pages on these sites. Any website could post to this
 // script while the secretary is signed in to Google; replies go only to these origins, so other
-// sites can't read them. Localhost is for testing the admin pages before they go live.
+// sites can't read them. To test the admin pages locally (serve-local.py), add
+// "http://localhost:8000" here and redeploy, then take it out again.
 const ALLOWED_ORIGINS = [
   "https://stmarysyroclt.org",
   "https://www.stmarysyroclt.org",
-  "https://stmaryssyroclt.github.io",
-  "http://localhost:8000",
-  "http://127.0.0.1:8000"
+  "https://stmaryssyroclt.github.io"
 ];
 // Actions that only read. Everything else (send, draft, add/edit/remove contacts) changes
 // something and must carry the session key, which only the allowed sites can read.
