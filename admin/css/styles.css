@@ -731,3 +731,142 @@ textarea.auto-grow {
     width: 100%;
   }
 }
+
+/* DL / Contacts page */
+.add-contact-form {
+  align-items: end;
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+
+.add-contact-form h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.add-contact-form + .inline-message:not(:empty) {
+  margin: 0.75rem 0 0;
+}
+
+.add-contact-form + .inline-message:empty,
+.contacts-card .inline-message:empty {
+  display: none;
+}
+
+.contacts-card {
+  display: grid;
+  gap: 1rem;
+}
+
+.contacts-card .inline-message {
+  margin: 0;
+}
+
+.contacts-toolbar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.contacts-toolbar h2 {
+  margin: 0;
+}
+
+.contacts-toolbar input {
+  max-width: 320px;
+}
+
+.contacts-table-wrap {
+  margin-bottom: 0;
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.contacts-table {
+  min-width: 0;
+}
+
+.contacts-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.contacts-table td {
+  overflow-wrap: anywhere;
+  padding-bottom: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.contacts-actions {
+  text-align: right;
+  width: 1%;
+}
+
+.secondary-button.danger-button {
+  background: #fdecec;
+  color: #9d2c2c;
+}
+
+.secondary-button.danger-button:hover {
+  background: #f9d6d6;
+}
+
+button.primary-button:disabled,
+button.secondary-button:disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.visually-hidden {
+  clip: rect(0 0 0 0);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+@media (max-width: 640px) {
+  .add-contact-form {
+    grid-template-columns: 1fr;
+  }
+
+  .contacts-toolbar input {
+    max-width: none;
+  }
+
+  .contacts-table th:nth-child(1),
+  .contacts-table td:nth-child(1) {
+    display: none;
+  }
+
+  /* Let long addresses wrap so the Remove button stays on screen. */
+  .contacts-table td:nth-child(2) {
+    word-break: break-all;
+  }
+
+  .contacts-table th,
+  .contacts-table td {
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+
+  /* Fixed columns: the email takes what's left after the Remove button. */
+  .contacts-table {
+    table-layout: fixed;
+  }
+
+  .contacts-table th:nth-child(3),
+  .contacts-actions {
+    width: 5.6rem;
+  }
+
+  .contacts-actions .small-button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
