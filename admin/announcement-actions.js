@@ -1082,6 +1082,21 @@
     });
   });
 
+  // To and Bcc start as one line and grow to fit what's typed.
+  function initAutoGrow() {
+    document.querySelectorAll("textarea.auto-grow").forEach((textarea) => {
+      const fit = () => {
+        textarea.style.height = "auto";
+        textarea.style.height = `${textarea.scrollHeight + 2}px`;
+      };
+
+      textarea.addEventListener("input", fit);
+      window.addEventListener("resize", fit);
+      fit();
+    });
+  }
+
   initSendDialog();
+  initAutoGrow();
   renderPreview();
 })();
