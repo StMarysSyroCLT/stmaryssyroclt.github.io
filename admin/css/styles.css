@@ -806,6 +806,43 @@ textarea.auto-grow {
   width: 1%;
 }
 
+.contacts-actions {
+  white-space: nowrap;
+}
+
+.contacts-actions .small-button + .small-button {
+  margin-left: 0.4rem;
+}
+
+.editing-row td {
+  background: #f1f7ff;
+}
+
+.edit-contact-form {
+  align-items: end;
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+
+.edit-contact-form input {
+  min-height: 38px;
+  padding: 0.45rem 0.65rem;
+}
+
+.edit-contact-buttons {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.editing-row .inline-message {
+  margin: 0.5rem 0 0;
+}
+
+.editing-row .inline-message:empty {
+  display: none;
+}
+
 .secondary-button.danger-button {
   background: #fdecec;
   color: #9d2c2c;
@@ -840,29 +877,57 @@ button.secondary-button:disabled {
   }
 
   .contacts-table th:nth-child(1),
-  .contacts-table td:nth-child(1) {
+  .contacts-table tr:not(.editing-row) td:nth-child(1) {
     display: none;
   }
 
-  /* Let long addresses wrap so the Remove button stays on screen. */
-  .contacts-table td:nth-child(2) {
-    word-break: break-all;
+  /* Phones: each person is one row, the email (wrapping if long) and then Edit and Remove. */
+  .contacts-table thead {
+    display: none;
   }
 
-  .contacts-table th,
+  .contacts-table tbody tr {
+    align-items: center;
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0.55rem 0.6rem;
+  }
+
+  .contacts-table tbody tr.editing-row {
+    display: block;
+    padding: 0;
+  }
+
   .contacts-table td {
-    padding-left: 0.6rem;
-    padding-right: 0.6rem;
+    border-bottom: 0;
+    padding: 0;
   }
 
-  /* Fixed columns: the email takes what's left after the Remove button. */
-  .contacts-table {
-    table-layout: fixed;
+  .contacts-table tbody tr {
+    border-bottom: 1px solid #dbe5f0;
   }
 
-  .contacts-table th:nth-child(3),
+  .editing-row td {
+    display: block;
+    padding: 0.75rem 0.6rem;
+  }
+
+  .contacts-table td:nth-child(2) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .contacts-actions {
-    width: 5.6rem;
+    width: auto;
+  }
+
+  .edit-contact-form {
+    grid-template-columns: 1fr;
+  }
+
+  .edit-contact-buttons {
+    justify-content: flex-end;
   }
 
   .contacts-actions .small-button {

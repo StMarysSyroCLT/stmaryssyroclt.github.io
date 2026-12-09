@@ -1,4 +1,4 @@
-// DL / Contacts page: shows, adds and removes people in the DL-StMarysCLT contact group of the
+// DL / Contacts page: shows, adds, edits and removes people in the DL-StMarysCLT contact group of the
 // secretary account, through the "v1.1 Admin Page Gmail" Apps Script.
 (function () {
   const endpoint = (window.churchAdminGmailDraft || {}).endpoint;
@@ -17,6 +17,10 @@
 
   let groupName = "DL-StMarysCLT";
   let members = [];
+  // The person being edited, and what's typed so far (kept if the list redraws while searching).
+  let editing = null;
+
+  const byName = (a, b) => (a.name || a.email).localeCompare(b.name || b.email, "en", { sensitivity: "base" });
 
   function failureMessage(result, fallback) {
     if (result.status === "unauthorized") {
@@ -40,24 +44,9 @@
       ? members.filter((member) => `${member.name} ${member.email}`.toLowerCase().includes(query))
       : members;
 
-    elements.body.replaceChildren(...shown.map((member) => {
-      const row = document.createElement("tr");
-      const name = document.createElement("td");
-      const email = document.createElement("td");
-      const actions = document.createElement("td");
-      const remove = document.createElement("button");
-
-      name.textContent = member.name || "—";
-      email.textContent = member.email;
-      remove.type = "button";
-      remove.className = "secondary-button small-button danger-button";
-      remove.textContent = "Remove";
-      remove.addEventListener("click", () => removeMember(member, remove));
-      actions.className = "contacts-actions";
-      actions.append(remove);
-      row.append(name, email, actions);
-      return row;
-    }));
+    elements.body.replaceChildren(...shown.map((member) => (editing?.id === member.id
+      ? getEditRow(member)
+      : getMemberRow(member))));
 
     elements.wrap.hidden = members.length === 0;
     updateTitle();
@@ -69,6 +58,126 @@
     } else {
       elements.status.textContent = "";
     }
+  }
+
+  function makeButton(label, className, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = label;
+    button.addEventListener("click", () => onClick(button));
+    return button;
+  }
+
+  function getMemberRow(member) {
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    const email = document.createElement("td");
+    const actions = document.createElement("td");
+
+    name.textContent = member.name || "—";
+    // On narrow screens a long address wraps at the @ rather than mid-word.
+    const at = member.email.indexOf("@");
+    email.append(at > 0 ? member.email.slice(0, at) : member.email);
+
+    if (at > 0) {
+      email.append(document.createElement("wbr"), member.email.slice(at));
+    }
+
+    actions.className = "contacts-actions";
+    actions.append(
+      makeButton("Edit", "secondary-button small-button", () => startEdit(member)),
+      makeButton("Remove", "secondary-button small-button danger-button", (button) => removeMember(member, button))
+    );
+    row.append(name, email, actions);
+    return row;
+  }
+
+  // The row turns into a small form: name, email, Save, Cancel.
+  function getEditRow(member) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    const form = document.createElement("form");
+    const status = document.createElement("p");
+
+    row.className = "editing-row";
+    cell.colSpan = 3;
+    form.className = "edit-contact-form";
+    form.innerHTML = `
+      <label>Name <input name="name" autocomplete="off" placeholder="Optional"></label>
+      <label>Email <input name="email" type="email" autocomplete="off" required></label>
+      <div class="edit-contact-buttons">
+        <button class="secondary-button small-button" type="button" data-cancel>Cancel</button>
+        <button class="primary-button small-button" type="submit">Save</button>
+      </div>
+    `;
+    form.elements.name.value = editing.name;
+    form.elements.email.value = editing.email;
+    form.addEventListener("input", () => {
+      editing.name = form.elements.name.value;
+      editing.email = form.elements.email.value;
+    });
+    form.querySelector("[data-cancel]").addEventListener("click", () => {
+      editing = null;
+      renderMembers();
+    });
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        editing = null;
+        renderMembers();
+      }
+    });
+    form.addEventListener("submit", (event) => saveEdit(event, member, form, status));
+    status.className = "inline-message";
+    status.textContent = editing.message || "";
+    cell.append(form, status);
+    row.append(cell);
+    return row;
+  }
+
+  function startEdit(member) {
+    editing = { id: member.id, name: member.name, email: member.email, message: "" };
+    renderMembers();
+    elements.body.querySelector(".editing-row input[name=name]")?.focus();
+  }
+
+  async function saveEdit(event, member, form, status) {
+    event.preventDefault();
+
+    const name = form.elements.name.value.trim();
+    const email = form.elements.email.value.trim();
+
+    if (name === member.name && email === member.email) {
+      editing = null;
+      renderMembers();
+      return;
+    }
+
+    if (members.some((item) => item.id !== member.id && item.email.toLowerCase() === email.toLowerCase())) {
+      status.textContent = `${email} is already in ${groupName}.`;
+      return;
+    }
+
+    form.querySelectorAll("input, button").forEach((control) => {
+      control.disabled = true;
+    });
+    status.textContent = "Saving...";
+
+    const result = await post({ action: "updateMember", id: member.id, name, email }, 30000);
+
+    if (result.status === "updated") {
+      members = members.map((item) => (item.id === member.id ? result.member : item)).sort(byName);
+      editing = null;
+      renderMembers();
+      elements.status.textContent = `Saved ${result.member.name || result.member.email}.`;
+      return;
+    }
+
+    form.querySelectorAll("input, button").forEach((control) => {
+      control.disabled = false;
+    });
+    editing.message = failureMessage(result, "No reply from Gmail. Click Refresh to check before trying again.");
+    status.textContent = editing.message;
   }
 
   async function loadMembers() {
@@ -90,6 +199,7 @@
 
       groupName = result.group || groupName;
       members = result.members || [];
+      editing = null;
       renderMembers();
     } finally {
       elements.refresh.disabled = false;
@@ -110,6 +220,11 @@
 
     if (result.status === "removed") {
       members = members.filter((item) => item.id !== member.id);
+
+      if (editing?.id === member.id) {
+        editing = null;
+      }
+
       renderMembers();
       elements.status.textContent = `Removed ${label}.`;
       return;
@@ -145,8 +260,7 @@
       const result = await post({ action: "addMember", name, email }, 30000);
 
       if (result.status === "added") {
-        members = members.concat(result.member)
-          .sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, "en", { sensitivity: "base" }));
+        members = members.concat(result.member).sort(byName);
         renderMembers();
         form.reset();
         elements.addStatus.textContent = `Added ${result.member.email}.`;
