@@ -160,6 +160,11 @@ select:focus {
   font-size: 2rem;
 }
 
+/* Preview & Send: the week's title is the page heading. */
+.page-header h1.schedule-heading {
+  font-size: 1.6rem;
+}
+
 .eyebrow {
   color: #4f6d8c;
   font-size: 0.78rem;
@@ -694,6 +699,10 @@ textarea.auto-grow {
 
   .page-header h1 {
     font-size: 1.65rem;
+  }
+
+  .page-header h1.schedule-heading {
+    font-size: 1.3rem;
   }
 
   .primary-button,
