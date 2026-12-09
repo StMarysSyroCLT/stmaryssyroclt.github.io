@@ -3,6 +3,11 @@
   const SCHEDULE_IMAGE_CID = "scheduleImage";
   let parsedAnnouncement = null;
   const scheduleImagePromises = new Map();
+  // Email as edited in the Send pop-up (schedule picture as a data URL), and its plain text.
+  // null until the user edits; kept if the pop-up is closed, so edits aren't lost.
+  let editedEmailHtml = null;
+  let editedEmailPlain = "";
+  let lastSentAt = null;
 
   function setStatus(message) {
     const status = document.querySelector("[data-action-status]");
@@ -209,7 +214,7 @@
   // Phones: fills the screen width. Computers: capped at 555px (the email column is 668px)
   // so the tall picture doesn't get too long.
   function getScheduleImageHtml(imageSrc) {
-    return `<img src="${escapeHtml(imageSrc)}" alt="${escapeHtml(parsedAnnouncement.title)}" width="555" style="display:block;width:100%;max-width:555px;height:auto;margin:22px auto 28px;border:0;">`;
+    return `<img data-schedule-image src="${escapeHtml(imageSrc)}" alt="${escapeHtml(parsedAnnouncement.title)}" width="555" style="display:block;width:100%;max-width:555px;height:auto;margin:22px auto 28px;border:0;">`;
   }
 
   // imageSrc: when given, the schedule is shown as the generated PNG instead of an HTML table.
@@ -272,22 +277,6 @@
     `;
   }
 
-  async function renderEmailHtmlPreview() {
-    const preview = document.querySelector("[data-email-html-preview]");
-
-    if (!preview || !parsedAnnouncement) {
-      return;
-    }
-
-    preview.innerHTML = getEmailHtml();
-
-    const scheduleImage = await getEmailScheduleImage();
-
-    if (scheduleImage) {
-      preview.innerHTML = getEmailHtml(scheduleImage.dataUrl);
-    }
-  }
-
   function renderPreview() {
     if (!data) {
       return;
@@ -307,8 +296,6 @@
     setText("[data-final-caption]", parsedAnnouncement.caption);
     renderFinalAnnouncements();
     setValue("[data-email-subject]", parsedAnnouncement.title);
-    setValue("[data-email-preview]", `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim());
-    renderEmailHtmlPreview();
 
     const scheduleBody = document.querySelector("[data-schedule-body]");
 
@@ -654,9 +641,8 @@
       return false;
     }
 
-    const scheduleImage = await getEmailScheduleImage();
-    const html = getEmailHtml(scheduleImage?.dataUrl);
-    const plainText = `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
+    const html = stripEditorMarkers(await getEmailEditorHtml());
+    const plainText = getEmailPlainText();
 
     if (navigator.clipboard && window.ClipboardItem) {
       await navigator.clipboard.write([
@@ -683,22 +669,63 @@
     return `${parsedAnnouncement.caption}\n\n${getBulletAnnouncements()}`.trim();
   }
 
-  async function getGmailScriptFields(action) {
+  // The email as shown in the Send pop-up: the user's edits if any, otherwise freshly built.
+  async function getEmailEditorHtml() {
+    if (editedEmailHtml !== null) {
+      return editedEmailHtml;
+    }
+
     const scheduleImage = await getEmailScheduleImage();
+    return getEmailHtml(scheduleImage?.dataUrl);
+  }
+
+  function getEmailPlainText() {
+    return editedEmailHtml !== null ? editedEmailPlain : getPlainEmailBody();
+  }
+
+  function stripEditorMarkers(html) {
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    container.querySelectorAll("[data-schedule-image]").forEach((node) => node.removeAttribute("data-schedule-image"));
+    return container.innerHTML;
+  }
+
+  // The email to send or draft, including edits from the Send pop-up. When the schedule
+  // picture is in it, it is referenced by cid: so the Apps Script can attach it inline.
+  async function getEmailBodies() {
+    const scheduleImage = await getEmailScheduleImage();
+    const container = document.createElement("div");
+    container.innerHTML = await getEmailEditorHtml();
+
+    const scheduleImg = container.querySelector("img[data-schedule-image]");
+
+    if (scheduleImg && scheduleImage) {
+      scheduleImg.setAttribute("src", `cid:${SCHEDULE_IMAGE_CID}`);
+    }
+
+    return {
+      html: stripEditorMarkers(container.innerHTML),
+      plain: getEmailPlainText(),
+      scheduleImage: scheduleImg ? scheduleImage : null
+    };
+  }
+
+  async function getGmailScriptFields(action) {
+    const bodies = await getEmailBodies();
     const fields = {
       action,
       to: getValue("[data-email-recipients]"),
       bcc: getValue("[data-email-bcc]"),
       subject: getValue("[data-email-subject]") || parsedAnnouncement.title,
-      plainBody: getPlainEmailBody(),
-      // Table version: used when there is no schedule image.
-      htmlBody: getEmailHtml()
+      plainBody: bodies.plain,
+      // With a picture, this unedited table version is only a fallback for the Apps Script.
+      htmlBody: bodies.scheduleImage ? getEmailHtml() : bodies.html
     };
 
-    if (scheduleImage) {
+    if (bodies.scheduleImage) {
       // The Apps Script attaches scheduleImage as an inline image referenced by cid:.
-      fields.imageHtmlBody = getEmailHtml(`cid:${SCHEDULE_IMAGE_CID}`);
-      fields.scheduleImage = scheduleImage.base64;
+      fields.imageHtmlBody = bodies.html;
+      fields.scheduleImage = bodies.scheduleImage.base64;
       fields.scheduleImageName = getScheduleImageFileName();
     }
 
@@ -797,15 +824,42 @@
     }
 
     setEmailStatus(fields.scheduleImage
-      ? "Draft created. Use Send Email here to send it: sending from Gmail drops the schedule picture."
+      ? "Draft created. Use Preview & Send Email here to send it: sending from Gmail drops the schedule picture."
       : "Draft created. Opening Gmail drafts...");
     return true;
   }
 
-  async function sendEmail(button) {
+  const sendDialog = {
+    dialog: document.querySelector("[data-send-dialog]"),
+    editor: document.querySelector("[data-send-editor]"),
+    subject: document.querySelector("[data-send-subject]"),
+    recipients: document.querySelector("[data-send-recipients]"),
+    status: document.querySelector("[data-send-dialog-status]"),
+    confirm: document.querySelector("[data-send-confirm]"),
+    cancel: document.querySelector("[data-send-cancel]"),
+    reset: document.querySelector("[data-send-reset]"),
+    sending: false
+  };
+
+  function setSendDialogStatus(message) {
+    if (sendDialog.status) {
+      sendDialog.status.textContent = message;
+    }
+  }
+
+  function plural(count) {
+    return `${count} recipient${count === 1 ? "" : "s"}`;
+  }
+
+  // Preview & Send Email: check the contact group size, then open the pop-up with the editable email.
+  async function openSendDialog(button) {
     const draftConfig = window.churchAdminGmailDraft || {};
     const to = getValue("[data-email-recipients]");
     const bcc = getValue("[data-email-bcc]");
+
+    if (!sendDialog.dialog) {
+      return;
+    }
 
     if (!draftConfig.endpoint) {
       setEmailStatus("Gmail endpoint is not configured.");
@@ -818,59 +872,129 @@
     }
 
     const bccCount = bcc ? bcc.split(/[,;\s]+/).filter(Boolean).length : 0;
-    const plural = (count) => `${count} recipient${count === 1 ? "" : "s"}`;
+    const recipientParts = [`To: ${to}`];
+
+    if (bccCount) {
+      recipientParts.push(`Bcc: ${plural(bccCount)}`);
+    }
 
     button.setAttribute("aria-disabled", "true");
     button.classList.add("is-busy");
 
     try {
-      let groupLine = "";
-
       if (isContactGroupChecked()) {
-        // Ask the script how big the group is first, so the confirmation can show it.
+        // Ask the script how big the group is first, so the pop-up can show it.
         setEmailStatus("Checking the contact group...");
 
         const groupResult = await postToGmailScript(draftConfig.endpoint, { action: "groupCount" }, 30000);
 
         if (groupResult.status !== "count") {
           setEmailStatus(groupResult.status === "unauthorized"
-            ? "Not sent: sign in to Google as the secretary account in this browser."
-            : `Not sent. Could not read the contact group. ${groupResult.message || "No reply from Gmail."}`);
+            ? "Sign in to Google as the secretary account in this browser."
+            : `Could not read the contact group. ${groupResult.message || "No reply from Gmail."}`);
           return;
         }
 
-        groupLine = `\nBcc: ${groupResult.group} contact group (${plural(groupResult.count)})`;
+        recipientParts.push(`Bcc: ${groupResult.group} contact group (${plural(groupResult.count)})`);
       }
 
+      setEmailStatus("Preparing email...");
+      sendDialog.editor.innerHTML = await getEmailEditorHtml();
+      sendDialog.subject.textContent = getValue("[data-email-subject]") || parsedAnnouncement.title;
+      sendDialog.recipients.textContent = recipientParts.join("  ·  ");
+      setSendDialogStatus(lastSentAt
+        ? `Already sent at ${lastSentAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Sending again emails everyone again.`
+        : "");
       setEmailStatus("");
-
-      const confirmed = window.confirm(
-        `Send "${getValue("[data-email-subject]") || parsedAnnouncement.title}" now from the secretary account?\n\n`
-        + `To: ${to}${bccCount ? `\nBcc: ${plural(bccCount)}` : ""}${groupLine}`
-      );
-
-      if (!confirmed) {
-        return;
-      }
-
-      setEmailStatus("Sending email...");
-
-      const fields = await getGmailScriptFields("send");
-      const result = await postToGmailScript(draftConfig.endpoint, fields, 60000);
-
-      if (result.status === "sent") {
-        setEmailStatus("Email sent. It is in the secretary's Sent folder.");
-      } else if (result.status === "unauthorized") {
-        setEmailStatus("Not sent: sign in to Google as the secretary account in this browser.");
-      } else if (result.status === "error") {
-        setEmailStatus(`Not sent. ${result.message}`);
-      } else {
-        setEmailStatus("No reply from Gmail. Check the secretary's Sent folder before trying again.");
-      }
+      sendDialog.dialog.showModal();
+      sendDialog.editor.scrollTop = 0;
     } finally {
       button.removeAttribute("aria-disabled");
       button.classList.remove("is-busy");
     }
+  }
+
+  async function confirmSend() {
+    const draftConfig = window.churchAdminGmailDraft || {};
+
+    if (sendDialog.sending) {
+      return;
+    }
+
+    if ((await getEmailScheduleImage()) && !sendDialog.editor.querySelector("img[data-schedule-image]")) {
+      setSendDialogStatus("The schedule picture was removed. Click Undo my edits to bring it back.");
+      return;
+    }
+
+    sendDialog.sending = true;
+    [sendDialog.confirm, sendDialog.cancel, sendDialog.reset].forEach((control) => {
+      control.disabled = true;
+    });
+    sendDialog.editor.setAttribute("contenteditable", "false");
+    setSendDialogStatus("Sending...");
+
+    try {
+      const fields = await getGmailScriptFields("send");
+      const result = await postToGmailScript(draftConfig.endpoint, fields, 60000);
+
+      if (result.status === "sent") {
+        lastSentAt = new Date();
+        sendDialog.sending = false;
+        sendDialog.dialog.close();
+        setEmailStatus("Email sent. It is in the secretary's Sent folder.");
+      } else if (result.status === "unauthorized") {
+        setSendDialogStatus("Not sent: sign in to Google as the secretary account in this browser.");
+      } else if (result.status === "error") {
+        setSendDialogStatus(`Not sent. ${result.message}`);
+      } else {
+        setSendDialogStatus("No reply from Gmail. Check the secretary's Sent folder before trying again.");
+      }
+    } catch {
+      setSendDialogStatus("Could not send. Check the secretary's Sent folder before trying again.");
+    } finally {
+      sendDialog.sending = false;
+      [sendDialog.confirm, sendDialog.cancel, sendDialog.reset].forEach((control) => {
+        control.disabled = false;
+      });
+      sendDialog.editor.setAttribute("contenteditable", "true");
+    }
+  }
+
+  function initSendDialog() {
+    if (!sendDialog.dialog) {
+      return;
+    }
+
+    sendDialog.editor.addEventListener("input", () => {
+      editedEmailHtml = sendDialog.editor.innerHTML;
+      editedEmailPlain = sendDialog.editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
+    });
+
+    // Paste as plain text so formatting from other apps doesn't end up in the email.
+    sendDialog.editor.addEventListener("paste", (event) => {
+      event.preventDefault();
+      document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+    });
+
+    sendDialog.reset.addEventListener("click", async () => {
+      editedEmailHtml = null;
+      editedEmailPlain = "";
+      sendDialog.editor.innerHTML = await getEmailEditorHtml();
+      setSendDialogStatus("Edits undone.");
+    });
+
+    sendDialog.cancel.addEventListener("click", () => {
+      sendDialog.dialog.close();
+    });
+
+    // Escape closes the pop-up, except while an email is being sent.
+    sendDialog.dialog.addEventListener("cancel", (event) => {
+      if (sendDialog.sending) {
+        event.preventDefault();
+      }
+    });
+
+    sendDialog.confirm.addEventListener("click", confirmSend);
   }
 
   function escapePdfText(text) {
@@ -1034,9 +1158,9 @@
       }
 
       try {
-        await sendEmail(button);
+        await openSendDialog(button);
       } catch {
-        setEmailStatus("Could not send. Check the secretary's Sent folder before trying again.");
+        setEmailStatus("Could not open the email. Try again.");
       }
     });
   });
@@ -1058,5 +1182,6 @@
     });
   });
 
+  initSendDialog();
   renderPreview();
 })();

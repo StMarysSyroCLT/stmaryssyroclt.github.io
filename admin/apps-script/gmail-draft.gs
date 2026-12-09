@@ -68,6 +68,27 @@ function doPost(event) {
   }
 }
 
+// Opening the web app link in a browser tab runs this. Google asks for any permissions the
+// script still needs (it can't ask inside the admin page's hidden frame), then this page
+// shows whether the contact group can be read.
+function doGet() {
+  const activeUser = Session.getActiveUser().getEmail();
+  const escape = (value) => String(value).replace(/[<>&"]/g, "");
+  let message;
+
+  if (activeUser !== ALLOWED_USER) {
+    message = `Signed in as ${escape(activeUser || "an unknown account")}. This tool only works for ${ALLOWED_USER}.`;
+  } else {
+    try {
+      message = `Permissions OK. ${CONTACT_GROUP_NAME}: ${getContactGroupEmails().length} addresses.`;
+    } catch (error) {
+      message = `Error: ${escape(error.message)}`;
+    }
+  }
+
+  return HtmlService.createHtmlOutput(`<p style="font:16px Arial,sans-serif;padding:24px;">${message}</p>`);
+}
+
 // Shows the message and tells the admin page (which posted the form) how it went.
 // ALLOWALL lets this page load inside the admin page's hidden frame; Google blocks that by default.
 function resultPage(status, message, extra) {
