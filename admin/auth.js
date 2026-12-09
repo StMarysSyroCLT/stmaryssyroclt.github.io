@@ -42,6 +42,13 @@
   }
 
   async function signOut() {
+    // The DL / Contacts page keeps the parish list for this tab; don't leave it behind.
+    try {
+      window.sessionStorage.removeItem("churchAdminDlMembers");
+    } catch {
+      // Storage blocked: nothing was saved.
+    }
+
     if (config.enabled && authProvider?.signOut) {
       await authProvider.signOut();
     }

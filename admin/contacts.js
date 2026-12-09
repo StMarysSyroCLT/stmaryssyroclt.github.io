@@ -6,6 +6,7 @@
 
   const elements = {
     title: document.querySelector("[data-contacts-title]"),
+    loaded: document.querySelector("[data-contacts-loaded]"),
     status: document.querySelector("[data-contacts-status]"),
     search: document.querySelector("[data-contacts-search]"),
     wrap: document.querySelector("[data-contacts-wrap]"),
@@ -19,6 +20,45 @@
   let members = [];
   // The person being edited, and what's typed so far (kept if the list redraws while searching).
   let editing = null;
+  // When the list was last fetched from Google.
+  let loadedAt = 0;
+
+  // Guard rails against needless requests to Google: a list fetched in the last few minutes is
+  // reused when coming back to this page (Refresh always fetches), and Refresh rests briefly
+  // after each load. Saved for this browser tab only; auth.js clears it on sign-out.
+  const CACHE_KEY = "churchAdminDlMembers";
+  const CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+  const REFRESH_COOLDOWN_MS = 5000;
+
+  function saveCache() {
+    try {
+      window.sessionStorage.setItem(CACHE_KEY, JSON.stringify({ groupName, members, loadedAt }));
+    } catch {
+      // Storage full or blocked: the page still works, it just fetches every time.
+    }
+  }
+
+  function readCache() {
+    try {
+      const cached = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) || "null");
+      const age = Date.now() - (cached?.loadedAt || 0);
+      return cached && Array.isArray(cached.members) && age >= 0 && age < CACHE_MAX_AGE_MS ? cached : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function updateLoadedNote() {
+    if (!loadedAt) {
+      elements.loaded.textContent = "";
+      return;
+    }
+
+    const minutes = Math.floor((Date.now() - loadedAt) / 60000);
+    elements.loaded.textContent = minutes < 1
+      ? "Loaded just now"
+      : `Loaded ${minutes} min ago · Refresh for the latest`;
+  }
 
   const byName = (a, b) => (a.name || a.email).localeCompare(b.name || b.email, "en", { sensitivity: "base" });
 
@@ -50,6 +90,8 @@
 
     elements.wrap.hidden = members.length === 0;
     updateTitle();
+    updateLoadedNote();
+    saveCache();
 
     if (members.length && !shown.length) {
       elements.status.textContent = `No one matches "${elements.search.value.trim()}".`;
@@ -188,6 +230,7 @@
 
     elements.refresh.disabled = true;
     elements.status.textContent = "Loading contacts...";
+    let loaded = false;
 
     try {
       const result = await post({ action: "listGroup" }, 45000);
@@ -199,10 +242,15 @@
 
       groupName = result.group || groupName;
       members = result.members || [];
+      loadedAt = Date.now();
+      loaded = true;
       editing = null;
       renderMembers();
     } finally {
-      elements.refresh.disabled = false;
+      // After a successful load Refresh rests a few seconds; after a failure it's ready at once.
+      window.setTimeout(() => {
+        elements.refresh.disabled = false;
+      }, loaded ? REFRESH_COOLDOWN_MS : 0);
     }
   }
 
@@ -275,7 +323,17 @@
 
   elements.search.addEventListener("input", renderMembers);
   elements.refresh.addEventListener("click", loadMembers);
+  window.setInterval(updateLoadedNote, 30000);
   elements.addForm.addEventListener("submit", addMember);
 
-  loadMembers();
+  const cached = readCache();
+
+  if (cached) {
+    groupName = cached.groupName || groupName;
+    members = cached.members;
+    loadedAt = cached.loadedAt;
+    renderMembers();
+  } else {
+    loadMembers();
+  }
 })();

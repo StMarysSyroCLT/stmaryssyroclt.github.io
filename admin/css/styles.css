@@ -775,6 +775,16 @@ textarea.auto-grow {
   margin: 0;
 }
 
+.contacts-loaded {
+  color: #5f7590;
+  font-size: 0.85rem;
+  margin: 0.2rem 0 0;
+}
+
+.contacts-loaded:empty {
+  display: none;
+}
+
 .contacts-toolbar input {
   max-width: 320px;
 }
