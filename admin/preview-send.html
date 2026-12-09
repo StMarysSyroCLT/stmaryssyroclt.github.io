@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Church Admin | Preview & Send</title>
     <link rel="icon" type="image/png" href="../images/favicon.png">
-    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/styles.css?v=3">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js" defer></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js" defer></script>
@@ -13,7 +13,7 @@
     <script src="auth.js?v=6" defer></script>
     <script src="announcement-data.js?v=2" defer></script>
     <script src="gmail-draft-config.js?v=3" defer></script>
-    <script src="announcement-actions.js?v=15" defer></script>
+    <script src="announcement-actions.js?v=17" defer></script>
   </head>
   <body data-requires-auth="true">
     <div class="app-shell">
@@ -102,7 +102,7 @@
             <div class="card-header">
               <div>
                 <h2>Email</h2>
-                <p>Send Email sends it now from the secretary account with the schedule picture. A Gmail draft is for checking only: sending it from Gmail drops the picture.</p>
+                <p>Preview &amp; Send Email opens the finished email so you can check it, fix any wording, and send it from the secretary account. A Gmail draft is for checking only: sending it from Gmail drops the schedule picture.</p>
               </div>
             </div>
             <label>
@@ -115,30 +115,40 @@
             </label>
             <label class="checkbox-label">
               <input type="checkbox" checked data-email-contact-group>
-              Also Bcc everyone in the DL-StMarysCLT contact group (Send Email only)
+              Also Bcc everyone in the DL-StMarysCLT contact group (Preview &amp; Send Email only)
             </label>
             <label>
               Subject
               <input data-email-subject>
             </label>
-            <label>
-              Email Preview
-              <textarea rows="10" data-email-preview></textarea>
-            </label>
-            <div>
-              <label>HTML Preview</label>
-              <div class="email-preview-html" data-email-html-preview></div>
-            </div>
             <div class="button-row">
               <a class="secondary-button" href="#" data-copy-html-email>Copy HTML Email</a>
               <a class="secondary-button" href="https://mail.google.com/">Open Gmail</a>
               <a class="secondary-button" href="#" data-preview-gmail>Preview in Gmail</a>
-              <a class="primary-button" href="#" data-send-email>Send Email</a>
+              <a class="primary-button" href="#" data-send-email>Preview &amp; Send Email</a>
               <span class="inline-message" data-email-status></span>
             </div>
           </section>
         </div>
       </main>
     </div>
+
+    <dialog class="send-dialog" data-send-dialog aria-labelledby="send-dialog-title">
+      <div class="send-dialog-inner">
+        <header class="send-dialog-header">
+          <p class="eyebrow">Send Email</p>
+          <h2 id="send-dialog-title" data-send-subject></h2>
+          <p class="send-dialog-recipients" data-send-recipients></p>
+        </header>
+        <p class="send-dialog-hint">Click into the email to fix any wording. The schedule picture can't be edited here: change the pasted Doc for that.</p>
+        <div class="send-dialog-email" contenteditable="true" spellcheck="true" data-send-editor></div>
+        <div class="send-dialog-actions">
+          <button class="ghost-button" type="button" data-send-reset>Undo my edits</button>
+          <span class="inline-message" data-send-dialog-status></span>
+          <button class="secondary-button" type="button" data-send-cancel>Cancel</button>
+          <button class="primary-button" type="button" data-send-confirm>Send</button>
+        </div>
+      </div>
+    </dialog>
   </body>
 </html>
