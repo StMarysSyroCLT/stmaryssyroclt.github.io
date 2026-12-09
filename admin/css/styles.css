@@ -75,7 +75,12 @@ select:focus {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
+  height: 100vh;
+  overflow-y: auto;
   padding: 1.5rem;
+  /* Stays in place while the page scrolls. */
+  position: sticky;
+  top: 0;
 }
 
 .brand {
@@ -615,6 +620,13 @@ select:focus {
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;
+  }
+
+  /* Narrow screens: the menu sits above the page, so let it scroll away. */
+  .sidebar {
+    height: auto;
+    overflow-y: visible;
+    position: static;
   }
 
   .nav {
