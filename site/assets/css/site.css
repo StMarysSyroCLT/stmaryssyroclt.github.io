@@ -198,7 +198,7 @@ a {
 }
 
 .slide-one {
-  background-image: url("/images/home2.png");
+  background-image: url("/images/home2.webp");
 }
 
 .hero::after {
@@ -592,7 +592,7 @@ h2 {
   padding: 96px 18px;
   background:
     linear-gradient(rgba(15, 71, 124, 0.82), rgba(15, 71, 124, 0.72)),
-    url("/images/home2.png") center/cover no-repeat;
+    url("/images/home2.webp") center/cover no-repeat;
   color: #ffffff;
 }
 
