@@ -36,7 +36,7 @@ python3 scripts/check-links.py
 
 ## Publishing
 
-Merging into `main` publishes the site. The **Deploy site** workflow checks the links and runs the website tests, then publishes `site/`. Pull requests get the same checks, so a problem shows up before merging. To run the tests yourself, see `tests/README.md`.
+Merging into `main` publishes the site. The **Deploy site** workflow runs three jobs, shown as three boxes under the Actions tab: **test** (link check and website tests), then **build** (packages `site/`), then **deploy** (publishes it). Pull requests get the same checks, so a problem shows up before merging. To run the tests yourself, see `tests/README.md`.
 
 Changes go through a pull request, so someone can look at them before they're live.
 
