@@ -17,6 +17,7 @@ It's a plain HTML, CSS and JavaScript site with no build step, published by GitH
 | `apps-script/` | Copy of the Google Apps Script that sends email and manages the DL | No |
 | `firebase/` | Copy of the Firestore security rules | No |
 | `scripts/` | Local preview server and link checker | No |
+| `tests/` | Browser tests: what they check is in `tests/README.md` | No |
 | `.github/workflows/` | Publishing and checks | No |
 
 Page addresses leave out `.html`: `site/about/parish-history.html` is served at `/about/parish-history`. Links inside the site use root-relative paths (`/images/…`, `/assets/…`).
@@ -35,7 +36,7 @@ python3 scripts/check-links.py
 
 ## Publishing
 
-Merging into `main` publishes the site. The **Deploy site** workflow checks the links, then publishes `site/`. Pull requests get the same link check.
+Merging into `main` publishes the site. The **Deploy site** workflow checks the links and runs the website tests, then publishes `site/`. Pull requests get the same checks, so a problem shows up before merging. To run the tests yourself, see `tests/README.md`.
 
 Changes go through a pull request, so someone can look at them before they're live.
 

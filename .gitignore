@@ -1,1 +1,6 @@
 .DS_Store
+
+# Website tests
+node_modules/
+test-results/
+playwright-report/
