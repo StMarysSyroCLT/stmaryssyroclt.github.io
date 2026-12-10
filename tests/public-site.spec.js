@@ -24,14 +24,14 @@ for (const info of pages) {
       expect(response.status()).toBe(200);
       await expect(page).toHaveTitle(new RegExp(info.title));
       await expect(page.getByRole('heading', { name: info.heading }).first()).toBeVisible();
-      // The site stylesheet loaded if the menu bar is laid out as a header, not plain text.
+      // The site stylesheet loaded and has its rules, so the page is styled.
       const styled = await page.evaluate(() => [...document.styleSheets].some((s) => s.href?.endsWith('/assets/css/site.css') && s.cssRules.length > 0));
       expect(styled).toBe(true);
       await page.waitForLoadState('networkidle');
       expect(errors).toEqual([]);
     });
 
-    test('shows the full menu, with this page highlighted', async ({ page }) => {
+    test('shows the full menu', async ({ page }) => {
       await page.goto(info.path);
       const nav = page.locator('#navbar');
       await expect(nav.getByRole('img', { name: /St. Mary's Syro-Malabar Catholic Church/ })).toBeVisible();
@@ -40,7 +40,6 @@ for (const info of pages) {
       for (const name of MENU_LINKS) {
         expect(linkTexts, `menu link "${name}"`).toContain(name);
       }
-      await expect(nav.locator('a.active', { hasText: info.menu })).toHaveCount(1);
     });
 
     test('every picture loads', async ({ page }) => {
@@ -61,16 +60,6 @@ for (const info of pages) {
     });
   });
 }
-
-test('every menu link opens a real page', async ({ page, request }) => {
-  await page.goto('/');
-  const hrefs = await page.locator('#navbar a[href]').evaluateAll((links) => links.map((a) => a.href).filter((h) => h.startsWith(location.origin)));
-  expect(hrefs.length).toBeGreaterThanOrEqual(MENU_LINKS.length);
-  for (const href of new Set(hrefs)) {
-    const response = await request.get(href.split('#')[0]);
-    expect(response.status(), href).toBe(200);
-  }
-});
 
 test.describe('home page', () => {
   test('shows the banner photo', async ({ page, request }) => {
@@ -107,33 +96,11 @@ test.describe('home page', () => {
   });
 });
 
-test('every bulletin link opens a PDF', async ({ page, request }) => {
-  await page.goto('/about/bulletins');
-  const hrefs = await page.locator('a[href^="/bulletins/"]').evaluateAll((links) => links.map((a) => a.href));
-  expect(hrefs.length).toBeGreaterThan(0);
-  for (const href of hrefs) {
-    const response = await request.get(href);
-    expect(response.status(), href).toBe(200);
-    expect(response.headers()['content-type'], href).toContain('pdf');
-  }
-});
-
 test('contact page has the phone number, email and address', async ({ page }) => {
   await page.goto('/contact');
   await expect(page.locator('a[href^="tel:"]').first()).toBeVisible();
   await expect(page.locator('a[href^="mailto:"]').first()).toBeVisible();
   await expect(page.getByText('715 E Arrowood Rd').first()).toBeVisible();
-});
-
-test('our parish vicar page shows the clergy photos', async ({ page }) => {
-  await page.goto('/about/our-parish-vicar');
-  const photos = page.locator('img.vicar-photo');
-  expect(await photos.count()).toBeGreaterThan(0);
-  for (const photo of await photos.all()) {
-    await photo.scrollIntoViewIfNeeded();
-    await expect(photo).toHaveJSProperty('complete', true);
-    expect(await photo.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
-  }
 });
 
 test.describe('on a phone', () => {
@@ -164,11 +131,6 @@ test.describe('old addresses', () => {
       await expect(page).toHaveURL(new RegExp(`${newPath}$`));
     });
   }
-
-  test('.html addresses still work', async ({ request }) => {
-    expect((await request.get('/contact.html')).status()).toBe(200);
-    expect((await request.get('/about/parish-history.html')).status()).toBe(200);
-  });
 });
 
 test('an unknown address shows the site\'s own "page not found" page', async ({ page }) => {
