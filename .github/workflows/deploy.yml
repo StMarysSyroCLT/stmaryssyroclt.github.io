@@ -1,5 +1,6 @@
-# Publishes the site/ folder to GitHub Pages whenever main changes, after the link check
-# and website tests pass (see tests/README.md).
+# Publishes the site/ folder to GitHub Pages whenever main changes.
+# Three jobs, shown as three boxes on each run: test → build → deploy.
+# Each waits for the one before it, so a failed test stops the deploy (see tests/README.md).
 # Requires Settings → Pages → Source set to "GitHub Actions".
 name: Deploy site
 
@@ -19,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +34,12 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
       - name: Website tests
         run: npm test
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
