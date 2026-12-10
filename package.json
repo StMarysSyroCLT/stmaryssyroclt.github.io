@@ -1,0 +1,11 @@
+{
+  "name": "stmaryssyroclt-site-tests",
+  "private": true,
+  "description": "Browser tests for the St. Mary's website. The site itself has no build step; this is only for testing.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}
